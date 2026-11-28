@@ -376,7 +376,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
     const canViewGuarantorReport = auth.user.has_all_access || isSuperAdmin || isHeadOfficeRole || isCsoRole || isEdRole;
     const canViewApproverLoanReport = auth.user.has_all_access || isSuperAdmin || isHeadOfficeRole || isCsoRole || isEdRole || isTeamApproverRole || isBranchRole;
     const canViewBranchPendingReport = auth.user.has_all_access || isSuperAdmin || isHeadOfficeRole || isCsoRole || isEdRole || isTeamApproverRole || isBranchRole;
-    const showConfigurationSection = (!isBranchRole && !isTeamApproverRole && !isCsoRole) || isEdRole;
     const { canInstall, promptInstall, isInstalled, isStandalone, platform } = usePwaInstallPrompt();
 
     const handleMaintenanceToggle = () => {
@@ -468,9 +467,8 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         ...(canViewBranchPendingReport ? [{ name: 'Branch-wise Loan Pending', href: BRANCH_LOAN_PENDING_REPORT_HREF, icon: Clock }] : []),
     ];
 
-    const periodAndWorkProcessSubItems: SidebarNavItem[] = [
+    const periodAndHolidaysSubItems: SidebarNavItem[] = [
         { name: 'Accounting Periods & Day Initial', href: '/head-office/accounting-periods', icon: CalendarDays },
-        { name: 'Branch Work Process', href: '/branch/process', icon: CalendarDays },
         { name: 'Send Deadline (Cutoff)', href: '/head-office/send-cutoff', icon: Clock },
     ];
 
@@ -499,14 +497,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         { name: 'Loan Products', href: '/loan-products', icon: Coins },
         { name: 'Savings Categories', href: '/savings-categories', icon: ListTree },
         { name: 'Savings Products', href: '/savings-products', icon: Wallet },
-    ];
-
-    const organizationAndFieldSubItems: SidebarSubItem[] = [
-        { name: 'Organizations', href: '/organizations', icon: Landmark },
-        { name: 'Branch Account & Bank', href: '/head-office/branch-account-setup', icon: Wallet },
-        { name: 'Samities', href: '/samities', icon: Building2 },
-        { name: 'Member Categories', href: '/member-categories', icon: Users },
-        { name: 'CSO Duty Roster', href: '/head-office/cso-duty-roster', icon: CalendarDays },
     ];
 
     const usersAndSecuritySubItems: SidebarSubItem[] = [
@@ -687,47 +677,72 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 
         return [
             {
-                title: 'Operations',
+                title: 'Home',
                 items: [
                     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+                ],
+            },
+            {
+                title: 'Setup',
+                items: [
+                    {
+                        name: 'Products & Rules',
+                        icon: Coins,
+                        children: productsAndRulesSubItems,
+                    },
+                    {
+                        name: 'Periods & Holidays',
+                        icon: CalendarDays,
+                        children: periodAndHolidaysSubItems,
+                    },
+                    {
+                        name: 'Users & Roles',
+                        icon: Shield,
+                        children: usersAndSecuritySubItems,
+                    },
+                ],
+            },
+            {
+                title: 'Offices',
+                items: [
+                    { name: 'Organizations', href: '/organizations', icon: Landmark },
+                    { name: 'Branch Account & Bank', href: '/head-office/branch-account-setup', icon: Wallet },
+                    { name: 'Samities', href: '/samities', icon: Building2 },
+                    { name: 'CSO Duty Roster', href: '/head-office/cso-duty-roster', icon: CalendarDays },
+                    { name: 'Branch Work Process', href: '/branch/process', icon: Clock },
+                ],
+            },
+            {
+                title: 'Members',
+                items: [
                     {
                         name: 'Members & Origination',
                         icon: UserPlus,
                         badge: memberLoanItems.reduce((sum, i) => sum + (i.badge || 0), 0),
                         children: memberLoanItems,
                     },
+                    { name: 'Member Categories', href: '/member-categories', icon: Users },
                     {
                         name: 'Verification & Approvals',
                         icon: ClipboardCheck,
                         badge: approvalAndFinesItems.reduce((sum, i) => sum + (i.badge || 0), 0),
                         children: approvalAndFinesItems,
                     },
+                ],
+            },
+            {
+                title: 'Transactions & Accounts',
+                items: [
                     {
                         name: 'Transactions & Ledgers',
                         icon: Banknote,
                         children: transactionsAndLedgersSubItems,
                     },
-                ],
-            },
-            {
-                title: 'Accounting & Process',
-                items: [
                     {
                         name: 'Accounts (AIS)',
                         icon: Receipt,
                         children: accountsAisSubItems,
                     },
-                    {
-                        name: 'Process & Control',
-                        icon: CalendarDays,
-                        children: periodAndWorkProcessSubItems,
-                    },
-                ],
-            },
-            {
-                title: 'Settings',
-                items: [
-                    { name: 'Settings', href: '/head-office/nid-ocr-settings', icon: Settings },
                 ],
             },
         ];
@@ -822,7 +837,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             {/* Premium Light Theme Sidebar */}
             <aside
                 className={`fixed left-0 top-0 h-full bg-white text-slate-700 border-r border-slate-200/80 z-45 print:hidden transition-all duration-300 ease-in-out flex flex-col shadow-xs
-                    ${sidebarOpen ? 'w-60' : 'w-16'}
+                    ${sidebarOpen ? 'w-64' : 'w-16'}
                     ${isMobile
                         ? `${sidebarOpen ? 'translate-x-0 shadow-2xl z-50' : '-translate-x-full'} w-64`
                         : 'translate-x-0'
@@ -911,16 +926,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                                     ],
                             }]
                             : []),
-                        ...(showConfigurationSection
-                            ? [{
-                                title: 'Configuration',
-                                items: [
-                                    { name: 'Setup & Offices', icon: Landmark, children: organizationAndFieldSubItems },
-                                    { name: 'Products & Rules', icon: Coins, children: productsAndRulesSubItems },
-                                    { name: 'Security & Users', icon: Shield, children: usersAndSecuritySubItems },
-                                ],
-                            }]
-                            : []),
                     ] as SidebarSection[])
                         .map((group) => {
                             const query = navSearch.trim().toLowerCase();
@@ -972,7 +977,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                                             >
                                                 <div className="flex items-center gap-2 min-w-0">
                                                     <item.icon className={`${depth === 0 ? 'w-4 h-4' : 'w-3.5 h-3.5'} shrink-0 stroke-[1.75] ${hasActiveChild ? 'text-brand' : 'text-slate-400 group-hover:text-brand'}`} />
-                                                    {sidebarOpen && <span className="truncate">{item.name}</span>}
+                                                    {sidebarOpen && <span className="leading-snug text-left">{item.name}</span>}
                                                 </div>
                                                 {sidebarOpen && (
                                                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1127,7 +1132,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 
             {/* Main Content Area */}
             <div
-                className={`transition-all duration-300 ease-in-out min-h-screen flex flex-col bg-[#f8fafc] print:ml-0 ${isMobile ? 'ml-0' : sidebarOpen ? 'md:ml-60' : 'md:ml-16'
+                className={`transition-all duration-300 ease-in-out min-h-screen flex flex-col bg-[#f8fafc] print:ml-0 ${isMobile ? 'ml-0' : sidebarOpen ? 'md:ml-64' : 'md:ml-16'
                     }`}
             >
                 {/* Modern Crisp Light Topbar */}
