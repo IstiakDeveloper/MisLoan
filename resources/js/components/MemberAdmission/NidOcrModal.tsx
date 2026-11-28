@@ -79,7 +79,7 @@ export default function NidOcrModal({
     onCancel,
 }: Props) {
     const [stage, setStage] = useState<ModalStage>('choose');
-    const [combinedMode, setCombinedMode] = useState(false);
+    const [includeBackPhoto, setIncludeBackPhoto] = useState(false);
     const [scanSide, setScanSide] = useState<'front' | 'back'>('front');
     const [frontFile, setFrontFile] = useState<File | null>(null);
     const [backFile, setBackFile] = useState<File | null>(null);
@@ -141,7 +141,7 @@ export default function NidOcrModal({
                         : 'অনলাইন AI ব্যস্ত/অফলাইন — আপনার ডিভাইসেই OCR চলছে...'
                 );
                 try {
-                    const localRes = await runLocalTesseractNidOcr(front, back, (pct) => {
+                    const localRes = await runLocalTesseractNidOcr(front, null, (pct) => {
                         setOcrProgress(pct);
                         setProcessingHint(`অফলাইন OCR চলছে (${pct}%) — অনুগ্রহ করে অপেক্ষা করুন`);
                     });
@@ -189,9 +189,6 @@ export default function NidOcrModal({
             try {
                 const formData = new FormData();
                 formData.append('front_image', front);
-                if (back) {
-                    formData.append('back_image', back);
-                }
 
                 progressTimer = window.setInterval(() => {
                     setOcrProgress((prev) => {
@@ -298,10 +295,9 @@ export default function NidOcrModal({
                 setFrontFile(captured.file);
                 setFrontPreview(url);
                 stopCamera();
-                if (combinedMode) {
+                if (!includeBackPhoto) {
                     void runServerOcr(captured.file, null);
                 } else {
-                    setScanSide('back');
                     setStage('choose');
                 }
             } else {
@@ -309,11 +305,7 @@ export default function NidOcrModal({
                 setBackFile(captured.file);
                 setBackPreview(url);
                 stopCamera();
-                if (frontFile) {
-                    void runServerOcr(frontFile, captured.file);
-                } else {
-                    setStage('choose');
-                }
+                setStage('choose');
             }
         } finally {
             capturingRef.current = false;
@@ -438,21 +430,16 @@ export default function NidOcrModal({
             if (frontPreview) URL.revokeObjectURL(frontPreview);
             setFrontFile(finalFile);
             setFrontPreview(url);
-            if (combinedMode) {
+            if (!includeBackPhoto) {
                 void runServerOcr(finalFile, null);
             } else {
-                setScanSide('back');
                 setStage('choose');
             }
         } else {
             if (backPreview) URL.revokeObjectURL(backPreview);
             setBackFile(finalFile);
             setBackPreview(url);
-            if (frontFile) {
-                void runServerOcr(frontFile, finalFile);
-            } else {
-                setStage('choose');
-            }
+            setStage('choose');
         }
     };
 
@@ -690,138 +677,95 @@ export default function NidOcrModal({
 
                     {(stage === 'choose' || stage === 'failed') && (
                         <div className="space-y-4">
-                            {/* Single Combined Image vs Separate Front/Back Switch */}
+                            {/* Front Side Card (Always used for OCR) */}
+                            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-xs sm:text-sm font-extrabold text-slate-800">
+                                        NID-এর সামনের পাশ (OCR) <span className="text-red-500">*</span>
+                                    </span>
+                                    {frontFile && (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                                            <CheckCircle2 className="h-3.5 w-3.5" /> প্রস্তুত
+                                        </span>
+                                    )}
+                                </div>
+
+                                {frontPreview ? (
+                                    <img
+                                        src={frontPreview}
+                                        alt="NID Front"
+                                        className="w-full h-40 object-contain rounded-xl border border-slate-200 bg-white"
+                                    />
+                                ) : frontFile ? (
+                                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-4 text-center text-xs font-bold text-slate-700">
+                                        📄 {frontFile.name}
+                                    </div>
+                                ) : null}
+
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => void startCamera('front')}
+                                        className="min-h-[50px] flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm active:scale-95 transition"
+                                    >
+                                        <Camera className="h-4 w-4" />
+                                        <span>{frontFile ? 'পুনরায় স্ক্যান' : 'ক্যামেরা স্ক্যান'}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => frontInputRef.current?.click()}
+                                        className="min-h-[50px] flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs sm:text-sm font-bold active:scale-95 transition"
+                                    >
+                                        <Upload className="h-4 w-4" />
+                                        <span>ছবি / PDF আপলোড</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Optional Back Photo Switch (Attachment only, no OCR) */}
                             <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
                                 <div className="min-w-0">
                                     <div className="text-xs font-extrabold text-slate-800">
-                                        একই ছবিতে সামনের ও পেছনের পাশ
+                                        পেছনের পাশের ছবিও যুক্ত করুন (ঐচ্ছিক)
                                     </div>
                                     <div className="text-[11px] text-slate-500">
-                                        চালু করলে ১টি ছবি থেকেই সামনের + পেছনের তথ্য স্ক্যান হবে
+                                        শুধু ডকুমেন্ট সংযুক্তির জন্য (পেছনের পাশ OCR করা হবে না)
                                     </div>
                                 </div>
                                 <button
                                     type="button"
                                     role="switch"
-                                    aria-checked={combinedMode}
+                                    aria-checked={includeBackPhoto}
                                     onClick={() => {
-                                        const next = !combinedMode;
-                                        setCombinedMode(next);
-                                        setScanSide('front');
-                                        if (next) {
+                                        const next = !includeBackPhoto;
+                                        setIncludeBackPhoto(next);
+                                        if (!next) {
+                                            setScanSide('front');
                                             setBackFile(null);
                                             setBackPreview('');
                                         }
                                     }}
-                                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${combinedMode ? 'bg-blue-600' : 'bg-slate-300'
+                                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${includeBackPhoto ? 'bg-blue-600' : 'bg-slate-300'
                                         }`}
                                 >
                                     <span
-                                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition ${combinedMode ? 'translate-x-5' : 'translate-x-0'
+                                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition ${includeBackPhoto ? 'translate-x-5' : 'translate-x-0'
                                             }`}
                                     />
                                 </button>
                             </div>
 
-                            {/* Step Indicator (only when separate Front & Back mode) */}
-                            {!combinedMode && (
-                                <div className="flex items-center gap-2 text-[11px] font-bold">
-                                    <button
-                                        type="button"
-                                        onClick={() => setScanSide('front')}
-                                        className={`flex-1 rounded-xl py-2 px-3 text-center transition ${scanSide === 'front'
-                                            ? 'bg-blue-600 text-white shadow-xs'
-                                            : frontFile
-                                                ? 'bg-emerald-100 text-emerald-800'
-                                                : 'bg-slate-100 text-slate-500'
-                                            }`}
-                                    >
-                                        ১. সামনের পাশ {frontFile ? '✓' : ''}
-                                    </button>
-                                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
-                                    <button
-                                        type="button"
-                                        disabled={!frontFile}
-                                        onClick={() => frontFile && setScanSide('back')}
-                                        className={`flex-1 rounded-xl py-2 px-3 text-center transition disabled:opacity-50 ${scanSide === 'back'
-                                            ? 'bg-blue-600 text-white shadow-xs'
-                                            : backFile
-                                                ? 'bg-emerald-100 text-emerald-800'
-                                                : 'bg-slate-100 text-slate-500'
-                                            }`}
-                                    >
-                                        ২. পেছনের পাশ {backFile ? '✓' : ''}
-                                    </button>
-                                </div>
-                            )}
-
-                            {combinedMode || scanSide === 'front' ? (
+                            {includeBackPhoto && (
                                 <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                                     <div className="flex items-center justify-between">
                                         <span className="text-xs sm:text-sm font-extrabold text-slate-800">
-                                            {combinedMode
-                                                ? 'NID-এর সামনের ও পেছনের পাশ (একই ছবি)'
-                                                : 'ধাপ ১: NID-এর সামনের পাশ দিন'}{' '}
-                                            <span className="text-red-500">*</span>
+                                            NID-এর পেছনের পাশ (শুধু ছবি)
                                         </span>
-                                        {frontFile && (
+                                        {backFile && (
                                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                                                <CheckCircle2 className="h-3.5 w-3.5" /> প্রস্তুত
+                                                <CheckCircle2 className="h-3.5 w-3.5" /> সংযুক্ত
                                             </span>
                                         )}
-                                    </div>
-
-                                    {frontPreview ? (
-                                        <img
-                                            src={frontPreview}
-                                            alt="NID Front"
-                                            className="w-full h-40 object-contain rounded-xl border border-slate-200 bg-white"
-                                        />
-                                    ) : frontFile ? (
-                                        <div className="rounded-xl border border-slate-200 bg-white px-3 py-4 text-center text-xs font-bold text-slate-700">
-                                            📄 {frontFile.name}
-                                        </div>
-                                    ) : null}
-
-                                    <div className="grid grid-cols-2 gap-2.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => void startCamera('front')}
-                                            className="min-h-[50px] flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm active:scale-95 transition"
-                                        >
-                                            <Camera className="h-4 w-4" />
-                                            <span>{frontFile ? 'পুনরায় স্ক্যান' : 'ক্যামেরা স্ক্যান'}</span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => frontInputRef.current?.click()}
-                                            className="min-h-[50px] flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs sm:text-sm font-bold active:scale-95 transition"
-                                        >
-                                            <Upload className="h-4 w-4" />
-                                            <span>ছবি / PDF আপলোড</span>
-                                        </button>
-                                    </div>
-
-                                    {frontFile && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setScanSide('back')}
-                                            className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm active:scale-95 transition"
-                                        >
-                                            <span>পরবর্তী: পেছনের পাশ</span>
-                                            <ChevronRight className="h-4 w-4" />
-                                        </button>
-                                    )}
-                                </div>
-                            ) : (
-                                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs sm:text-sm font-extrabold text-slate-800">
-                                            ধাপ ২: NID-এর পেছনের পাশ দিন
-                                        </span>
-                                        <span className="text-[11px] font-semibold text-slate-500">
-                                            ঠিকানা অটো-ফিলের জন্য
-                                        </span>
                                     </div>
 
                                     {backPreview ? (
@@ -854,26 +798,18 @@ export default function NidOcrModal({
                                             <span>ছবি / PDF আপলোড</span>
                                         </button>
                                     </div>
-
-                                    <div className="flex gap-2 pt-1">
-                                        <button
-                                            type="button"
-                                            onClick={() => setScanSide('front')}
-                                            className="px-4 min-h-[48px] rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
-                                        >
-                                            ← পেছনে
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={!frontFile}
-                                            onClick={() => frontFile && void runServerOcr(frontFile, backFile)}
-                                            className="flex-1 min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs sm:text-sm font-extrabold shadow-md active:scale-[0.99] transition"
-                                        >
-                                            <ShieldCheck className="h-5 w-5" />
-                                            <span>{backFile ? 'তথ্য যাচাই করুন' : 'স্কিপ করে যাচাই করুন'}</span>
-                                        </button>
-                                    </div>
                                 </div>
+                            )}
+
+                            {frontFile && (
+                                <button
+                                    type="button"
+                                    onClick={() => void runServerOcr(frontFile, includeBackPhoto ? backFile : null)}
+                                    className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-md active:scale-[0.99] transition"
+                                >
+                                    <ShieldCheck className="h-5 w-5" />
+                                    <span>NID যাচাই করুন</span>
+                                </button>
                             )}
 
                             {/* Manual Entry Skip Button */}
@@ -930,12 +866,6 @@ export default function NidOcrModal({
                                         <span className="text-slate-500">মাতা:</span>{' '}
                                         <strong>{ocrPayload.extracted.mother_name_bn || '—'}</strong>
                                     </div>
-                                    {ocrPayload.extracted.address?.raw_address_bn && (
-                                        <div className="sm:col-span-2 pt-1 border-t border-emerald-200/70">
-                                            <span className="text-slate-500">ঠিকানা:</span>{' '}
-                                            <strong>{ocrPayload.extracted.address.raw_address_bn}</strong>
-                                        </div>
-                                    )}
                                 </div>
                             </div>
 

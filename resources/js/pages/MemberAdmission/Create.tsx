@@ -43,7 +43,6 @@ import OrganizationSection from './sections/OrganizationSection';
 import OtherAssetsSection from './sections/OtherAssetsSection';
 import PersonalInfoSection from './sections/PersonalInfoSection';
 import NidOcrModal, { NidOcrSuccessPayload } from '@/components/MemberAdmission/NidOcrModal';
-import { matchBangladeshAddress } from '@/utils/nidAddressMatcher';
 
 interface SamityItem {
     id: number;
@@ -384,18 +383,6 @@ export default function Create({
 
     const handleNidOcrSuccess = (payload: NidOcrSuccessPayload) => {
         const { extracted, frontFile, backFile } = payload;
-        const matchedAddr = matchBangladeshAddress(
-            extracted.address?.district_hint,
-            extracted.address?.upazila_hint,
-            extracted.address?.raw_address_bn
-        );
-
-        if (matchedAddr.districtsList.length > 0) {
-            setPresentDistricts(matchedAddr.districtsList);
-        }
-        if (matchedAddr.upazilasList.length > 0) {
-            setPresentUpazilas(matchedAddr.upazilasList);
-        }
 
         setData((prev) => ({
             ...prev,
@@ -413,12 +400,6 @@ export default function Create({
             gender:
                 (extracted.gender as MemberAdmissionFormData['gender']) ||
                 prev.gender,
-            present_division: matchedAddr.division || prev.present_division,
-            present_district: matchedAddr.district || prev.present_district,
-            present_upazila: matchedAddr.upazila || prev.present_upazila,
-            present_union: extracted.address?.union_or_ward || prev.present_union,
-            present_village_road: extracted.address?.village_or_road || prev.present_village_road,
-            present_post_code: extracted.address?.post_code || prev.present_post_code,
             customer_nid_photo: frontFile,
             customer_nid_back_photo: backFile || prev.customer_nid_back_photo,
             nid_both_sides: Boolean(backFile) || prev.nid_both_sides,
