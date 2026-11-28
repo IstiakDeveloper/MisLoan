@@ -295,11 +295,7 @@ export default function NidOcrModal({
                 setFrontFile(captured.file);
                 setFrontPreview(url);
                 stopCamera();
-                if (!includeBackPhoto) {
-                    void runServerOcr(captured.file, null);
-                } else {
-                    setStage('choose');
-                }
+                setStage('choose');
             } else {
                 if (backPreview) URL.revokeObjectURL(backPreview);
                 setBackFile(captured.file);
@@ -310,7 +306,7 @@ export default function NidOcrModal({
         } finally {
             capturingRef.current = false;
         }
-    }, [scanSide, frontPreview, backPreview, frontFile, stopCamera, runServerOcr]);
+    }, [scanSide, frontPreview, backPreview, stopCamera]);
 
     const startCamera = useCallback(
         async (side: 'front' | 'back') => {
