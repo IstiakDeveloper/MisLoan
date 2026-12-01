@@ -8,6 +8,7 @@ use App\Models\MemberAdmission;
 use App\Models\Samity;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -489,9 +490,6 @@ class AppRegistrationService
     public function getBranchSummaryReport(array $filters, User $user): array
     {
         $accessibleBranches = $user->getAccessibleBranches();
-        if ($accessibleBranches->isEmpty()) {
-            $accessibleBranches = Branch::all();
-        }
 
         $accessibleBranchIds = $accessibleBranches->pluck('id')->toArray();
 
@@ -499,6 +497,7 @@ class AppRegistrationService
             ->leftJoin('areas', 'branches.area_id', '=', 'areas.id')
             ->leftJoin('zones', 'areas.zone_id', '=', 'zones.id')
             ->whereIn('branches.id', $accessibleBranchIds)
+            ->where('branches.is_active', true)
             ->whereNull('branches.deleted_at');
 
         if (! empty($filters['branch_id'])) {
@@ -509,26 +508,7 @@ class AppRegistrationService
             $query->where('areas.zone_id', (int) $filters['zone_id']);
         }
 
-        // Date range filters on app_registrations
-        $fromDate = ! empty($filters['from_date']) ? Carbon::parse($filters['from_date'])->startOfDay() : null;
-        $toDate = ! empty($filters['to_date']) ? Carbon::parse($filters['to_date'])->endOfDay() : null;
-
-        // Subquery for registration statistics
-        $regSubQuery = DB::table('app_registrations')
-            ->where('is_registered', true)
-            ->whereNull('deleted_at');
-
-        if ($fromDate && $toDate) {
-            $regSubQuery->whereBetween('registered_at', [$fromDate, $toDate]);
-        } elseif ($fromDate) {
-            $regSubQuery->where('registered_at', '>=', $fromDate);
-        } elseif ($toDate) {
-            $regSubQuery->where('registered_at', '<=', $toDate);
-        }
-
-        if (! empty($filters['source'])) {
-            $regSubQuery->where('registration_source', $filters['source']);
-        }
+        $regSubQuery = $this->registrationReportQuery($filters, $accessibleBranchIds);
 
         $regCounts = $regSubQuery->groupBy('branch_id')
             ->select(
@@ -550,7 +530,7 @@ class AppRegistrationService
             'zones.id as zone_id',
             'zones.name as zone_name'
         )
-            ->orderBy('branches.code')
+            ->tap(fn ($q) => $this->orderReportBranches($q, $filters))
             ->get();
 
         $rows = [];
@@ -603,21 +583,41 @@ class AppRegistrationService
      */
     public function getLedgerReport(array $filters, User $user, int $perPage = 25): LengthAwarePaginator
     {
-        $accessibleBranches = $user->getAccessibleBranches();
-        if ($accessibleBranches->isEmpty()) {
-            $accessibleBranches = Branch::all();
-        }
-        $accessibleBranchIds = $accessibleBranches->pluck('id')->toArray();
+        return $this->ledgerReportQuery($filters, $user->getAccessibleBranches()->pluck('id')->all())
+            ->paginate($perPage)->withQueryString();
+    }
 
+    public function ledgerReportQuery(array $filters, array $accessibleBranchIds): Builder
+    {
+        return $this->registrationReportQuery($filters, $accessibleBranchIds)
+            ->select('app_registrations.*', 'areas.id as report_area_id', 'areas.name as report_area_name',
+                'zones.id as report_zone_id', 'zones.name as report_zone_name')
+            ->join('branches', 'branches.id', '=', 'app_registrations.branch_id')
+            ->leftJoin('areas', 'areas.id', '=', 'branches.area_id')
+            ->leftJoin('zones', 'zones.id', '=', 'areas.zone_id')
+            ->with(['branch:id,name,code,area_id', 'branch.area:id,name,zone_id', 'branch.area.zone:id,name',
+                'samity:id,samity_name,samity_code', 'registeredByUser:id,name,username'])
+            ->tap(fn ($q) => $this->orderReportBranches($q, $filters))
+            ->orderByDesc('app_registrations.registered_at')->orderByDesc('app_registrations.id');
+    }
+
+    private function orderReportBranches(Builder|\Illuminate\Database\Query\Builder $query, array $filters): void
+    {
+        $sort = $filters['sort_by'] ?? 'branch_code';
+        if ($sort === 'zone') {
+            $query->orderBy('zones.name')->orderBy('zones.id');
+        }
+        if ($sort === 'zone' || $sort === 'area') {
+            $query->orderBy('areas.name')->orderBy('areas.id');
+        }
+        $query->orderBy('branches.code')->orderBy('branches.id');
+    }
+
+    private function registrationReportQuery(array $filters, array $accessibleBranchIds): Builder
+    {
         $query = AppRegistration::query()
-            ->with([
-                'branch:id,name,code,area_id',
-                'branch.area:id,name,zone_id',
-                'branch.area.zone:id,name',
-                'samity:id,samity_name,samity_code',
-                'registeredByUser:id,name,username',
-            ])
             ->whereIn('branch_id', $accessibleBranchIds)
+            ->whereHas('branch', fn ($q) => $q->active())
             ->where('is_registered', true);
 
         if (! empty($filters['branch_id'])) {
@@ -653,7 +653,6 @@ class AppRegistrationService
             });
         }
 
-        return $query->orderBy('registered_at', 'desc')->paginate($perPage)->withQueryString();
+        return $query;
     }
 }
-

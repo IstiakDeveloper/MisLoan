@@ -11,13 +11,18 @@ use App\Http\Controllers\ClusterHandoverController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\FinancialReportsController;
+use App\Http\Controllers\OperationalReportController;
+use App\Http\Controllers\CsoReportController;
 use App\Http\Controllers\HeadOffice\AccountingPeriodController;
 use App\Http\Controllers\HeadOffice\ActiveBranchController;
 use App\Http\Controllers\HeadOffice\BranchAccountSetupController;
 use App\Http\Controllers\HeadOffice\LegacyImportController;
+use App\Http\Controllers\HeadOffice\PassbookStockController;
 use App\Http\Controllers\HeadOffice\PostingDefaultController;
 use App\Http\Controllers\HelpGuideController;
+use App\Http\Controllers\LoanDisbursementController;
 use App\Http\Controllers\LoanLedgerController;
+use App\Http\Controllers\MemberPassbookController;
 use App\Http\Controllers\HeadOffice\ApproverLoanApprovalReportController;
 use App\Http\Controllers\HeadOffice\BranchLoanPendingReportController;
 use App\Http\Controllers\HeadOffice\CsoDutyRosterController;
@@ -104,6 +109,23 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('bank-lines', [CashDeskController::class, 'storeBankLine'])->name('bank-lines.store');
         Route::post('bank-lines/{line}/match', [CashDeskController::class, 'matchBankLine'])->name('bank-lines.match');
     });
+    // Loan Disbursement Pages (Proposals, Eligible Waiting, Awaiting Takeup, Disbursed)
+    Route::prefix('loan-disbursements')->name('loan-disbursements.')->middleware(['branch.user'])->group(function () {
+        Route::get('/', [LoanDisbursementController::class, 'index'])->name('index');
+        Route::get('/proposals', [LoanDisbursementController::class, 'proposals'])->name('proposals');
+        Route::get('/eligible', [LoanDisbursementController::class, 'eligible'])->name('eligible');
+        Route::get('/awaiting', [LoanDisbursementController::class, 'awaiting'])->name('awaiting');
+        Route::post('{loanApplication}/disburse', [LoanDisbursementController::class, 'disburse'])->name('disburse');
+        Route::patch('{loanApplication}/defer', [LoanDisbursementController::class, 'defer'])->name('defer');
+    });
+
+    // Member Passbooks (Pilot branch stock & member issuance)
+    Route::prefix('member-passbooks')->name('member-passbooks.')->middleware(['branch.user', 'branch.accounting'])->group(function () {
+        Route::get('/', [MemberPassbookController::class, 'index'])->name('index');
+        Route::post('/issue', [MemberPassbookController::class, 'issue'])->name('issue');
+        Route::patch('{passbook}/status', [MemberPassbookController::class, 'updateStatus'])->name('update-status');
+    });
+
     // Loan Ledger, Schedule & Daily Collection
     Route::prefix('loan-ledger')->name('loan-ledger.')->middleware(['branch.user', 'branch.accounting'])->group(function () {
         Route::get('/', [LoanLedgerController::class, 'index'])->name('index');
@@ -127,6 +149,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // Financial & Regulatory Reports (Trial Balance, Balance Sheet, POMIS & PAR)
+    Route::prefix('report-center/cso')->name('report-center.cso.')->group(function () {
+        Route::get('/', [CsoReportController::class, 'index'])->name('index');
+        Route::get('{token}/{format}', [CsoReportController::class, 'output'])
+            ->whereUuid('token')->whereIn('format', ['preview', 'pdf', 'excel'])->name('output');
+    });
+
+    Route::prefix('report-center')->middleware('branch.accounting')->name('report-center.')->group(function () {
+        Route::get('/', [OperationalReportController::class, 'index'])->name('index');
+        Route::get('accounts', [OperationalReportController::class, 'accounts'])->name('accounts');
+        Route::get('{token}/{format}', [OperationalReportController::class, 'output'])
+            ->whereUuid('token')->whereIn('format', ['preview', 'pdf', 'excel'])->name('output');
+    });
+
     Route::get('financial-reports', [FinancialReportsController::class, 'index'])
         ->middleware('branch.accounting')
         ->name('financial-reports.index');
@@ -521,6 +556,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Head Office Admission Members Management
     Route::prefix('head-office')->name('head-office.')->middleware('head.office')->group(function () {
+        Route::get('passbook-stocks', [PassbookStockController::class, 'index'])->name('passbook-stocks.index');
+        Route::post('passbook-stocks', [PassbookStockController::class, 'store'])->name('passbook-stocks.store');
         Route::get('admission-members', [HeadOfficeAdmissionController::class, 'index'])->name('admission-members');
         Route::get('admission-members/print', [HeadOfficeAdmissionController::class, 'print'])->name('admission-members.print');
         Route::get('admission-members/export', [HeadOfficeAdmissionController::class, 'exportExcel'])->name('admission-members.export');
@@ -688,6 +725,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // App Registration Report (Branch-wise & Ledger)
         Route::get('reports/app-registrations', [AppRegistrationController::class, 'report'])->name('reports.app-registrations');
         Route::get('reports/app-registrations/export-ledger', [AppRegistrationController::class, 'exportLedgerExcel'])->name('reports.app-registrations.export-ledger');
+        Route::get('reports/app-registrations/{token}/{format}', [AppRegistrationController::class, 'reportOutput'])
+            ->whereUuid('token')->whereIn('format', ['preview', 'pdf', 'print', 'excel'])->name('reports.app-registrations.output');
     });
 
     // Team Based Approval Report - Head Office, SuperAdmin, ED

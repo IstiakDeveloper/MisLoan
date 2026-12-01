@@ -162,6 +162,7 @@ export default function SavingsLedgerIndex({
                                         <tr key={acc.id} className="border-b border-slate-50">
                                             <td className="py-2.5">
                                                 <div className="font-bold text-slate-800">{acc.account_no}</div>
+                                                <a className="text-sm text-brand underline" href={`/report-center?report=savings-ledger&account=${acc.id}&branch_id=${branch?.id ?? ''}&run=1`}>Savings ledger report</a>
                                                 <div className="text-[11px] text-slate-500">
                                                     {acc.member_admission?.applicant_name_bn || acc.member_admission?.applicant_name_en} ({acc.member_admission?.member_code})
                                                 </div>

@@ -6,19 +6,21 @@ use App\Models\Area;
 use App\Models\Branch;
 use App\Models\MemberAdmission;
 use App\Models\Samity;
+use App\Models\Setting;
 use App\Models\Zone;
 use App\Services\AppRegistrationService;
 use App\Services\MemberCodeService;
+use App\Services\Reports\AppRegistrationTable;
+use App\Services\Reports\ReportExport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Style\Alignment;
-use PhpOffice\PhpSpreadsheet\Style\Border;
-use PhpOffice\PhpSpreadsheet\Style\Fill;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AppRegistrationController extends Controller
@@ -218,219 +220,158 @@ class AppRegistrationController extends Controller
         return $this->registrationService->generateSampleExcelTemplate();
     }
 
-    /**
-     * App Registration Report (Branch Summary + Ledger)
-     */
+    private const SOURCE_LABELS = [
+        'admission_switch' => 'ভর্তি সুইচ',
+        'single_entry' => 'একক এন্ট্রি',
+        'bulk_excel' => 'এক্সেল বাল্ক',
+    ];
+
+    private const SORT_LABELS = [
+        'branch_code' => 'শাখা কোড',
+        'zone' => 'জোনের নাম → এরিয়ার নাম → শাখা কোড',
+        'area' => 'এরিয়ার নাম → শাখা কোড',
+    ];
+
     public function report(Request $request): Response
     {
-        $user = $request->user();
-        $filters = $request->only([
-            'zone_id',
-            'area_id',
-            'branch_id',
-            'samity_id',
-            'source',
-            'from_date',
-            'to_date',
-            'search',
-            'tab',
-            'per_page',
-        ]);
+        $filters = $this->reportFilters($request);
+        [$report, $options] = $this->prepareReport($request, $filters);
+        $token = (string) Str::uuid();
+        Cache::put($this->snapshotKey($request, $token), $report, now()->addMinutes(30));
 
-        $activeTab = $request->input('tab', 'summary');
-        $perPage = (int) $request->input('per_page', 25);
-        if ($perPage < 10 || $perPage > 200) {
-            $perPage = 25;
-        }
-
-        // Accessible branches
-        $accessibleBranches = $user->getAccessibleBranches()->sortBy('code')->values();
-        if ($accessibleBranches->isEmpty()) {
-            $accessibleBranches = Branch::all()->sortBy('code')->values();
-        }
-
-        $branches = $accessibleBranches->map(fn ($b) => [
-            'id' => $b->id,
-            'name' => $b->name,
-            'code' => $b->code,
-            'area_id' => $b->area_id,
-        ])->values();
-
-        $areaIds = $branches->pluck('area_id')->filter()->unique();
-        $areas = Area::whereIn('id', $areaIds)->orderBy('name')->get(['id', 'name', 'code', 'zone_id']);
-        $zoneIds = $areas->pluck('zone_id')->filter()->unique();
-        $zones = Zone::whereIn('id', $zoneIds)->orderBy('name')->get(['id', 'name', 'code']);
-
-        // Samities for selected branch or user's branch
-        $branchIdFilter = ! empty($filters['branch_id']) ? (int) $filters['branch_id'] : ($user->branch_id ?: null);
-        $samities = [];
-        if ($branchIdFilter) {
-            $samities = Samity::where('branch_id', $branchIdFilter)
-                ->orderBy('samity_name')
-                ->get(['id', 'samity_name', 'samity_code', 'branch_id']);
-        }
-
-        $summaryData = $this->registrationService->getBranchSummaryReport($filters, $user);
-        $ledgerData = $this->registrationService->getLedgerReport($filters, $user, $perPage);
-
-        return Inertia::render('Reports/AppRegistrationReport', [
-            'summary' => $summaryData,
-            'ledger' => $ledgerData,
-            'zones' => $zones,
-            'areas' => $areas,
-            'branches' => $branches,
-            'samities' => $samities,
-            'filters' => array_merge($filters, [
-                'tab' => $activeTab,
-                'per_page' => $perPage,
-            ]),
+        return Inertia::render('Reports/AppRegistrationReport', $options + [
+            'sources' => self::SOURCE_LABELS, 'sortOptions' => self::SORT_LABELS, 'filters' => $filters, 'token' => $token,
+            'count' => $report['registered_count'], 'pages' => max(1, (int) ceil($report['registered_count'] / $report['per_page'])),
+            'page' => $request->integer('page', 1),
         ]);
     }
 
-    /**
-     * Export Ledger to Excel
-     */
-    public function exportLedgerExcel(Request $request): StreamedResponse
+    private function prepareReport(Request $request, array $filters): array
     {
         $user = $request->user();
-        $filters = $request->only([
-            'zone_id',
-            'area_id',
-            'branch_id',
-            'samity_id',
-            'source',
-            'from_date',
-            'to_date',
-            'search',
-        ]);
-
-        // Fetch all matching records without pagination
-        $accessibleBranches = $user->getAccessibleBranches();
-        if ($accessibleBranches->isEmpty()) {
-            $accessibleBranches = Branch::all();
+        $branches = $user->getAccessibleBranches()->where('is_active', true)->sortBy('code')->values()->map->only(['id', 'name', 'code', 'area_id']);
+        $areas = Area::whereIn('id', $branches->pluck('area_id'))->orderBy('name')->get(['id', 'name', 'zone_id']);
+        $zones = Zone::whereIn('id', $areas->pluck('zone_id'))->orderBy('name')->get(['id', 'name']);
+        $samities = Samity::whereIn('branch_id', $branches->pluck('id'))->orderBy('samity_name')
+            ->get(['id', 'branch_id', 'samity_name', 'samity_code']);
+        $report = DB::transaction(fn () => $this->registrationDocument($request, $filters, $branches->pluck('id')->all()));
+        $metadata = ['View' => $filters['tab'] === 'ledger' ? 'Member ledger' : 'Branch summary', 'Sort order' => self::SORT_LABELS[$filters['sort_by']]];
+        foreach (['zone_id' => ['Zone', $zones, 'name'], 'area_id' => ['Area', $areas, 'name'],
+            'samity_id' => ['Samity', $samities, 'samity_name']] as $field => [$label,$options,$key]) {
+            if (! empty($filters[$field])) {
+                $metadata[$label] = data_get($options->firstWhere('id', $filters[$field]), $key, '—');
+            }
         }
-        $accessibleBranchIds = $accessibleBranches->pluck('id')->toArray();
-
-        $query = \App\Models\AppRegistration::query()
-            ->with([
-                'branch:id,name,code,area_id',
-                'branch.area:id,name,zone_id',
-                'branch.area.zone:id,name',
-                'samity:id,samity_name,samity_code',
-                'registeredByUser:id,name,username',
-            ])
-            ->whereIn('branch_id', $accessibleBranchIds)
-            ->where('is_registered', true);
-
-        if (! empty($filters['branch_id'])) {
-            $query->where('branch_id', (int) $filters['branch_id']);
-        } elseif (! empty($filters['area_id'])) {
-            $query->whereHas('branch', fn ($q) => $q->where('area_id', (int) $filters['area_id']));
-        } elseif (! empty($filters['zone_id'])) {
-            $query->whereHas('branch.area', fn ($q) => $q->where('zone_id', (int) $filters['zone_id']));
-        }
-
-        if (! empty($filters['samity_id'])) {
-            $query->where('samity_id', (int) $filters['samity_id']);
-        }
-
         if (! empty($filters['source'])) {
-            $query->where('registration_source', $filters['source']);
+            $metadata['Registration source'] = self::SOURCE_LABELS[$filters['source']];
         }
-
-        if (! empty($filters['from_date'])) {
-            $query->where('registered_at', '>=', \Illuminate\Support\Carbon::parse($filters['from_date'])->startOfDay());
+        if (($filters['search'] ?? '') !== '') {
+            $metadata['Search'] = $filters['search'];
         }
+        $office = $branches->firstWhere('id', $filters['branch_id'] ?? null);
+        $report['office'] = isset($filters['branch_id']) ? ($office ? trim($office['code'].' '.$office['name']) : '—') : 'All accessible branches';
+        $report['metadata'] = $metadata + ['Registered members' => $report['registered_count']];
+        return [$report, compact('branches', 'areas', 'zones', 'samities')];
+    }
 
-        if (! empty($filters['to_date'])) {
-            $query->where('registered_at', '<=', \Illuminate\Support\Carbon::parse($filters['to_date'])->endOfDay());
-        }
-
-        if (! empty($filters['search'])) {
-            $clean = MemberCodeService::toEnglishDigits(trim($filters['search']));
-            $query->where(function ($q) use ($clean) {
-                $q->where('member_code', 'like', "%{$clean}%")
-                    ->orWhere('member_name', 'like', "%{$clean}%")
-                    ->orWhere('phone_number', 'like', "%{$clean}%");
-            });
-        }
-
-        $records = $query->orderBy('registered_at', 'desc')->get();
-
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('App_Registration_Ledger');
-
-        // Headers
-        $headers = [
-            'A1' => 'ক্রমিক নং',
-            'B1' => 'তারিখ ও সময়',
-            'C1' => 'জোন',
-            'D1' => 'এরিয়া',
-            'E1' => 'ব্রাঞ্চ নাম ও কোড',
-            'F1' => 'সমিতি',
-            'G1' => 'সদস্য কোড',
-            'H1' => 'সদস্যের নাম',
-            'I1' => 'মোবাইল নম্বর',
-            'J1' => 'এন্ট্রির উৎস',
-            'K1' => 'এন্ট্রি করেছেন',
-        ];
-
-        foreach ($headers as $cell => $text) {
-            $sheet->setCellValue($cell, $text);
-        }
-
-        $headerStyle = [
-            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 10],
-            'fill' => [
-                'fillType' => Fill::FILL_SOLID,
-                'startColor' => ['rgb' => '0F172A'], // Slate-900
-            ],
-            'alignment' => [
-                'horizontal' => Alignment::HORIZONTAL_CENTER,
-                'vertical' => Alignment::VERTICAL_CENTER,
-            ],
-            'borders' => [
-                'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']],
-            ],
-        ];
-        $sheet->getStyle('A1:K1')->applyFromArray($headerStyle);
-        $sheet->getRowDimension(1)->setRowHeight(28);
-
-        $sourceLabels = [
-            'admission_switch' => 'ভর্তি তালিকা সুইচ',
-            'single_entry' => 'একক এন্ট্রি',
-            'bulk_excel' => 'বাল্ক এক্সেল',
-        ];
-
-        $rowIdx = 2;
-        foreach ($records as $index => $item) {
-            $sheet->setCellValue("A{$rowIdx}", $index + 1);
-            $sheet->setCellValue("B{$rowIdx}", $item->registered_at ? $item->registered_at->format('d/m/Y h:i A') : '-');
-            $sheet->setCellValue("C{$rowIdx}", $item->branch?->area?->zone?->name ?? '-');
-            $sheet->setCellValue("D{$rowIdx}", $item->branch?->area?->name ?? '-');
-            $sheet->setCellValue("E{$rowIdx}", ($item->branch?->name ?? '-').' ('.($item->branch?->code ?? '-').')');
-            $sheet->setCellValue("F{$rowIdx}", $item->samity?->samity_name ? ($item->samity->samity_name.' ('.$item->samity->samity_code.')') : '-');
-            $sheet->setCellValueExplicit("G{$rowIdx}", (string) $item->member_code, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-            $sheet->setCellValue("H{$rowIdx}", $item->member_name);
-            $sheet->setCellValueExplicit("I{$rowIdx}", (string) ($item->phone_number ?? '-'), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-            $sheet->setCellValue("J{$rowIdx}", $sourceLabels[$item->registration_source] ?? $item->registration_source);
-            $sheet->setCellValue("K{$rowIdx}", $item->registeredByUser?->name ?? '-');
-            $rowIdx++;
-        }
-
-        foreach (range('A', 'K') as $col) {
-            $sheet->getColumnDimension($col)->setAutoSize(true);
-        }
-
-        return new StreamedResponse(function () use ($spreadsheet) {
-            $writer = new Xlsx($spreadsheet);
-            $writer->save('php://output');
-        }, 200, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="App_Registration_Ledger_'.now()->format('Ymd_His').'.xlsx"',
-            'Cache-Control' => 'max-age=0',
+    private function reportFilters(Request $request): array
+    {
+        $filters = $request->validate([
+            'zone_id' => 'nullable|integer|min:1', 'area_id' => 'nullable|integer|min:1', 'branch_id' => 'nullable|integer|min:1',
+            'samity_id' => 'nullable|integer|min:1', 'source' => ['nullable', Rule::in(array_keys(self::SOURCE_LABELS))],
+            'from_date' => 'nullable|date_format:Y-m-d', 'to_date' => array_filter(['nullable', 'date_format:Y-m-d', $request->filled('from_date') ? 'after_or_equal:from_date' : null]),
+            'search' => 'nullable|string|max:255', 'tab' => 'nullable|in:summary,ledger', 'per_page' => 'nullable|integer',
+            'sort_by' => ['nullable', Rule::in(array_keys(self::SORT_LABELS))],
         ]);
+        $filters['tab'] ??= 'summary';
+        $filters['sort_by'] ??= 'branch_code';
+        $limit = (int) ($filters['per_page'] ?? 25);
+        $filters['per_page'] = ($limit >= 10 && $limit <= 500) ? $limit : 25;
+
+        return $filters;
+    }
+
+    private function registrationDocument(Request $request, array $filters, array $branchIds): array
+    {
+        $ledger = $filters['tab'] === 'ledger';
+        $records = [];
+        if ($ledger) {
+            $columns = ['serial' => 'No.', 'registered' => 'Registration Date & Time', 'zone_name' => 'Zone', 'area_name' => 'Area', 'branch' => 'Branch',
+                'samity' => 'Samity', 'member_code' => 'Member Code', 'name' => 'Member Name', 'phone' => 'Mobile', 'source' => 'Source', 'by' => 'Entered By', 'status' => 'Status'];
+            $count = 0;
+            $usedBranches = [];
+            foreach ($this->registrationService->ledgerReportQuery($filters, $branchIds)->lazy(500) as $item) {
+                $usedBranches[$item->branch_id] = true;
+                $records[] = ['serial' => ++$count, 'registered' => $item->registered_at?->timezone('Asia/Dhaka')->format('d/m/Y H:i'),
+                    'zone_id' => $item->report_zone_id, 'zone_name' => $item->report_zone_name,
+                    'area_id' => $item->report_area_id, 'area_name' => $item->report_area_name,
+                    'branch_id' => $item->branch_id, 'branch' => trim($item->branch?->code.' '.$item->branch?->name),
+                    'samity' => trim($item->samity?->samity_code.' '.$item->samity?->samity_name), 'member_code' => $item->member_code,
+                    'name' => $item->member_name, 'phone' => $item->phone_number, 'source' => self::SOURCE_LABELS[$item->registration_source] ?? $item->registration_source,
+                    'by' => $item->registeredByUser?->name, 'status' => $item->is_registered ? 'Active' : 'Inactive'];
+            }
+            $scope = array_keys($usedBranches);
+        } else {
+            $summary = $this->registrationService->getBranchSummaryReport($filters, $request->user());
+            $columns = ['serial' => 'No.', 'zone_name' => 'Zone', 'area_name' => 'Area', 'branch' => 'Branch', 'switch_count' => 'Admission Switch',
+                'single_count' => 'Single Entry', 'bulk_count' => 'Bulk Excel', 'total_registered' => 'Total Registered'];
+            foreach ($summary['rows'] as $i => $row) {
+                $records[] = $row + ['serial' => $i + 1, 'branch' => trim($row['branch_code'].' '.$row['branch_name'])];
+            }
+            $scope = array_column($summary['rows'], 'branch_id');
+            $count = $summary['totals']['total_registered'];
+        }
+        $now = now('Asia/Dhaka');
+        $from = $filters['from_date'] ?? null;
+        $to = $filters['to_date'] ?? null;
+        $period = $from || $to ? ($from ?: 'Beginning').' – '.($to ?: 'Present') : 'All dates';
+
+        return AppRegistrationTable::build($columns, $records, $filters['sort_by'], $ledger) + [
+            'organization' => Setting::where('key', 'organization_name')->value('value') ?: 'MOUSUMI',
+            'title' => 'App Registration Report', 'office' => 'All accessible branches', 'period' => $period,
+            'printed' => $now->format('d/m/Y'), 'filename' => 'app-registrations-'.$filters['tab'].'-'.$now->toDateString(),
+            'scope' => $scope, 'registered_count' => $count, 'per_page' => $filters['per_page'], 'filters' => $filters,
+        ];
+    }
+
+    private function snapshotKey(Request $request, string $token): string
+    {
+        return 'registration-report:'.$request->user()->id.':'.$token;
+    }
+
+    public function reportOutput(Request $request, string $token, string $format, ReportExport $export)
+    {
+        $report = Cache::get($this->snapshotKey($request, $token));
+        abort_unless($report, 410, 'Report expired. Refresh the report to generate it again.');
+        $activeBranchIds = $request->user()->getAccessibleBranches()->where('is_active', true)->pluck('id')->all();
+        abort_if(array_diff($report['scope'], $activeBranchIds), 403);
+        if ($format === 'preview' && $report['filters']['tab'] === 'ledger') {
+            $size = $request->integer('per_page', $report['per_page']);
+            if ($size < 10 || $size > 500) {
+                $size = $report['per_page'];
+            }
+            $page = max(1, min($request->integer('page', 1), (int) ceil($report['registered_count'] / $size)));
+            $report['rows'] = AppRegistrationTable::window($report['rows'], ($page - 1) * $size, $size);
+        } elseif ($format === 'preview') {
+            foreach ($report['rows'] as &$row) {
+                if ($row['kind'] === 'data') {
+                    $row['links']['branch'] = route('reports.app-registrations', array_merge($report['filters'], [
+                        'tab' => 'ledger', 'branch_id' => $row['values']['branch_id'],
+                    ]), false);
+                }
+            }
+            unset($row);
+        }
+
+        return $export->response($report, $format);
+    }
+
+    public function exportLedgerExcel(Request $request): StreamedResponse
+    {
+        $filters = $this->reportFilters($request);
+        $filters['tab'] = 'ledger';
+        [$report] = $this->prepareReport($request, $filters);
+
+        return app(ReportExport::class)->response($report, 'excel');
     }
 }
-

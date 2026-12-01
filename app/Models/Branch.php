@@ -97,6 +97,16 @@ class Branch extends Model
         return $this->hasMany(BranchBankAccount::class);
     }
 
+    public function passbookLots(): HasMany
+    {
+        return $this->hasMany(PassbookLot::class);
+    }
+
+    public function memberPassbooks(): HasMany
+    {
+        return $this->hasMany(MemberPassbook::class);
+    }
+
     public function scopeActive($query)
     {
         return $query->where('is_active', true);

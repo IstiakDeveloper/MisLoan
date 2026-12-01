@@ -172,15 +172,19 @@ function isNavItemActive(currentUrl: string, href: string): boolean {
         if (currentPath !== hrefPath) return false;
         const targetTab = target.searchParams.get('tab');
         if (targetTab) {
-            const currentTab = cur.searchParams.get('tab') || (hrefPath === '/accounting' ? 'vouchers' : '');
+            const defaultTab = hrefPath === '/accounting' ? 'vouchers' : hrefPath === '/loan-disbursements' ? 'eligible' : '';
+            const currentTab = cur.searchParams.get('tab') || defaultTab;
             return currentTab === targetTab;
         }
         return cur.search === target.search;
     }
 
     if (currentPath === hrefPath) return true;
-    if (hrefPath === '/dashboard') return false;
+    if (hrefPath === '/dashboard' || hrefPath === '/loan-disbursements') return false;
     if (!currentPath.startsWith(`${hrefPath}/`)) return false;
+    if (hrefPath === '/report-center' && (currentPath === '/report-center/cso' || currentPath.startsWith('/report-center/cso/'))) {
+        return false;
+    }
     if (hrefPath === '/head-office/team-based-approvals' && REPORT_PATHS.some((p) => currentPath.startsWith(p))) {
         return false;
     }
@@ -199,14 +203,22 @@ function getPageTitle(currentPath: string): string {
     if (currentPath.includes('/cycle-hub')) return 'Cycle Hub (সাইকেল হাব)';
     if (currentPath.includes('/cso-duty-roster')) return 'CSO Duty Roster';
     if (currentPath.includes('/send-cutoff')) return 'Send Deadline';
+    if (currentPath.includes('/head-office/passbook-stocks')) return 'Passbook Stock Management';
+    if (currentPath.includes('/member-passbooks')) return 'Member Passbooks';
     if (currentPath.includes('/accounting-periods')) return 'Accounting Periods & Day Initial';
     if (currentPath.includes('/branch-account-setup')) return 'Branch Account & Bank Setup';
     if (currentPath.includes('/posting-defaults')) return 'GL Posting Defaults';
     if (currentPath.includes('/accounting')) return 'Accounting & Vouchers';
     if (currentPath.includes('/cash-desk')) return 'Cash Desk & Bank Reconciliation';
+    if (currentPath.includes('/loan-disbursements/proposals')) return 'Loan Proposal';
+    if (currentPath.includes('/loan-disbursements/eligible')) return 'Loan Approvals Eligible';
+    if (currentPath.includes('/loan-disbursements/awaiting')) return 'Awaiting Takeup (পরে নিবে)';
+    if (currentPath.includes('/loan-disbursements')) return 'Loan Disbursements';
     if (currentPath.includes('/loan-ledger')) return 'Loan Ledger & Daily Collection';
     if (currentPath.includes('/savings-ledger')) return 'Savings Ledger & Profit';
+    if (currentPath.includes('/report-center/cso')) return 'CSO Reports';
     if (currentPath.includes('/financial-reports')) return 'Financial & MRA/PKSF Reports';
+    if (currentPath.includes('/report-center')) return 'Report Center';
     if (currentPath.includes('/legacy-import')) return 'Legacy Opening Balance Import';
     if (currentPath.includes('/branch/process')) return 'Work Process (Day Open / Close)';
     if (currentPath.includes('/loan-workflow-settings')) return 'Loan Workflow & Rules (ঋণ অনুমোদন ও ফরম)';
@@ -456,6 +468,8 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
     ];
 
     const financialPortfolioReportItems: SidebarSubItem[] = [
+        ...(auth.user.has_all_access || isSuperAdmin || isHeadOfficeRole || isEdRole ? [{ name: 'Report Center', href: '/report-center', icon: FileSpreadsheet }] : []),
+        ...(auth.user.has_all_access || isSuperAdmin || isHeadOfficeRole || isEdRole || isCsoRole ? [{ name: 'CSO Reports', href: '/report-center/cso', icon: PieChart }] : []),
         { name: 'Financial & POMIS Reports', href: '/financial-reports', icon: BarChart3 },
     ];
 
@@ -472,9 +486,17 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         { name: 'Send Deadline (Cutoff)', href: '/head-office/send-cutoff', icon: Clock },
     ];
 
+    const disbursementSubItems: SidebarNavItem[] = [
+        { name: 'Loan Proposal', href: '/loan-disbursements/proposals', icon: FileText },
+        { name: 'Loan Approvals Eligible', href: '/loan-disbursements/eligible', icon: ClipboardCheck },
+        { name: 'Awaiting Takeup (পরে নিবে)', href: '/loan-disbursements/awaiting', icon: Clock },
+        { name: 'Loan Disbursements', href: '/loan-disbursements', icon: Banknote },
+    ];
+
     const transactionsAndLedgersSubItems: SidebarNavItem[] = [
-        { name: 'Loan Ledger & DCS', href: '/loan-ledger', icon: Banknote },
-        { name: 'Savings Ledger & Profit', href: '/savings-ledger', icon: PiggyBank },
+        { name: 'Loan Collections & DCS', href: '/loan-ledger', icon: Banknote },
+        { name: 'Savings Collections & Profit', href: '/savings-ledger', icon: PiggyBank },
+        { name: 'Member Passbooks', href: '/member-passbooks', icon: FileText },
         { name: 'Cash Desk & Bank Recon', href: '/cash-desk', icon: Wallet },
     ];
 
@@ -567,7 +589,15 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                     children: memberLoanItems,
                 });
             }
+            if (roleName !== 'field_officer') {
+                misItems.push({
+                    name: 'Disbursements',
+                    icon: Banknote,
+                    children: disbursementSubItems,
+                });
+            }
             if (branchAccountingEnabled) {
+                misItems.push({ name: 'Report Center', href: '/report-center', icon: FileSpreadsheet });
                 if (roleName !== 'field_officer') {
                     misItems.push({
                         name: 'Collection & Savings',
@@ -575,6 +605,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                         children: [
                             { name: 'Loan Ledger & DCS', href: '/loan-ledger', icon: Banknote },
                             { name: 'Savings Ledger & Profit', href: '/savings-ledger', icon: PiggyBank },
+                            { name: 'Member Passbooks', href: '/member-passbooks', icon: FileText },
                         ],
                     });
                 } else {
@@ -683,36 +714,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                 ],
             },
             {
-                title: 'Setup',
-                items: [
-                    {
-                        name: 'Products & Rules',
-                        icon: Coins,
-                        children: productsAndRulesSubItems,
-                    },
-                    {
-                        name: 'Periods & Holidays',
-                        icon: CalendarDays,
-                        children: periodAndHolidaysSubItems,
-                    },
-                    {
-                        name: 'Users & Roles',
-                        icon: Shield,
-                        children: usersAndSecuritySubItems,
-                    },
-                ],
-            },
-            {
-                title: 'Offices',
-                items: [
-                    { name: 'Organizations', href: '/organizations', icon: Landmark },
-                    { name: 'Branch Account & Bank', href: '/head-office/branch-account-setup', icon: Wallet },
-                    { name: 'Samities', href: '/samities', icon: Building2 },
-                    { name: 'CSO Duty Roster', href: '/head-office/cso-duty-roster', icon: CalendarDays },
-                    { name: 'Branch Work Process', href: '/branch/process', icon: Clock },
-                ],
-            },
-            {
                 title: 'Members',
                 items: [
                     {
@@ -722,6 +723,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                         children: memberLoanItems,
                     },
                     { name: 'Member Categories', href: '/member-categories', icon: Users },
+                    { name: 'Passbook Stock (HO)', href: '/head-office/passbook-stocks', icon: FileText },
                     {
                         name: 'Verification & Approvals',
                         icon: ClipboardCheck,
@@ -731,13 +733,31 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                 ],
             },
             {
-                title: 'Transactions & Accounts',
+                title: 'Transactions',
                 items: [
                     {
-                        name: 'Transactions & Ledgers',
+                        name: 'Disbursements',
                         icon: Banknote,
+                        children: disbursementSubItems,
+                    },
+                    {
+                        name: 'Collections',
+                        icon: PiggyBank,
                         children: transactionsAndLedgersSubItems,
                     },
+                    {
+                        name: 'Corrections & Others',
+                        icon: ShieldAlert,
+                        children: [
+                            { name: 'Fines & Penalties', href: '/head-office/fines', icon: ShieldAlert },
+                            { name: 'Cluster Handover', href: '/cluster-handover', icon: Users },
+                        ],
+                    },
+                ],
+            },
+            {
+                title: 'Accounts',
+                items: [
                     {
                         name: 'Accounts (AIS)',
                         icon: Receipt,
@@ -921,9 +941,42 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                                         },
                                     ]
                                     : [
-                                        ...(!isBranchRole ? [{ name: 'Financial & Portfolio', icon: BarChart3, children: financialPortfolioReportItems }] : []),
+                                        ...(!isBranchRole ? [{ name: isCsoRole ? 'Report Center' : 'Financial & Portfolio', icon: BarChart3, children: financialPortfolioReportItems }] : []),
                                         { name: 'MIS & Approval Reports', icon: FileSpreadsheet, children: misApprovalReportItems },
                                     ],
+                            }]
+                            : []),
+                        ...(!isBranchRole && !isCsoRole && !isTeamApproverRole
+                            ? [{
+                                title: 'Setup',
+                                items: [
+                                    {
+                                        name: 'Offices',
+                                        icon: Building2,
+                                        children: [
+                                            { name: 'Organizations', href: '/organizations', icon: Landmark },
+                                            { name: 'Branch Account & Bank', href: '/head-office/branch-account-setup', icon: Wallet },
+                                            { name: 'Samities', href: '/samities', icon: Building2 },
+                                            { name: 'CSO Duty Roster', href: '/head-office/cso-duty-roster', icon: CalendarDays },
+                                            { name: 'Branch Work Process', href: '/branch/process', icon: Clock },
+                                        ],
+                                    },
+                                    {
+                                        name: 'Products & Rules',
+                                        icon: Coins,
+                                        children: productsAndRulesSubItems,
+                                    },
+                                    {
+                                        name: 'Periods & Holidays',
+                                        icon: CalendarDays,
+                                        children: periodAndHolidaysSubItems,
+                                    },
+                                    {
+                                        name: 'Users & Roles',
+                                        icon: Shield,
+                                        children: usersAndSecuritySubItems,
+                                    },
+                                ],
                             }]
                             : []),
                     ] as SidebarSection[])

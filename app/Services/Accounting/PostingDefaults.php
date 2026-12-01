@@ -20,6 +20,7 @@ class PostingDefaults
         'savings_liability' => 'Member Savings Liability (সদস্য সঞ্চয়)',
         'savings_profit_expense' => 'Savings Profit Expense (সঞ্চয় মুনাফা ব্যয়)',
         'admission_fee_income' => 'Admission & Form Fee Income (ভর্তি ফি আয়)',
+        'risk_fund_liability' => 'Risk / Insurance Fund Liability (ঝুঁকি তহবিল)',
     ];
 
     /** @var array<int, array{code: string, name: string, type: string, event_key?: string}> */
@@ -29,6 +30,7 @@ class PostingDefaults
         ['code' => '1110', 'name' => 'Loan Portfolio (Principal)', 'type' => LedgerAccount::TYPE_ASSET, 'event_key' => 'loan_principal_portfolio'],
         ['code' => '2010', 'name' => 'Member Savings Deposit', 'type' => LedgerAccount::TYPE_LIABILITY, 'event_key' => 'savings_liability'],
         ['code' => '2020', 'name' => 'Loan Loss Reserve (LLP)', 'type' => LedgerAccount::TYPE_LIABILITY, 'event_key' => 'llp_reserve'],
+        ['code' => '2030', 'name' => 'Risk / Insurance Fund', 'type' => LedgerAccount::TYPE_LIABILITY, 'event_key' => 'risk_fund_liability'],
         ['code' => '3010', 'name' => 'Retained Surplus / Capital Fund', 'type' => LedgerAccount::TYPE_EQUITY],
         ['code' => '4010', 'name' => 'Service Charge Income', 'type' => LedgerAccount::TYPE_INCOME, 'event_key' => 'loan_service_charge_income'],
         ['code' => '4020', 'name' => 'Admission & Passbook Fee', 'type' => LedgerAccount::TYPE_INCOME, 'event_key' => 'admission_fee_income'],

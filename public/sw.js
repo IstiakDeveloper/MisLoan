@@ -84,6 +84,12 @@ function cachePut(cache, req, res) {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
+  const path = new URL(request.url).pathname;
+  if (path === '/report-center' || path.startsWith('/report-center/') ||
+      path === '/reports/app-registrations' || path.startsWith('/reports/app-registrations/')) {
+    event.respondWith(fetch(request));
+    return;
+  }
 
   if (isNavigation(request)) {
     if (shouldSkipNavigationCache(request.url)) {

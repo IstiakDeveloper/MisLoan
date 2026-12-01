@@ -43,6 +43,11 @@ class SavingsAccount extends Model
         return $this->belongsTo(SavingsProduct::class);
     }
 
+    public function savingsApplication(): BelongsTo
+    {
+        return $this->belongsTo(SavingsApplication::class);
+    }
+
     public function transactions(): HasMany
     {
         return $this->hasMany(SavingsTransaction::class)->orderByDesc('id');

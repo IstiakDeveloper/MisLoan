@@ -27,7 +27,19 @@ class DisburseLoanRequest extends FormRequest
             'disbursement_date' => ['required', 'date', 'before_or_equal:today'],
             'disbursed_amount' => ['nullable', 'numeric', 'min:1', 'max:'.$maxLimit],
             'disbursement_method' => ['nullable', 'string', 'max:50'],
+            'payment_mode' => ['nullable', 'in:cash,bank,cheque'],
             'disbursement_reference' => ['nullable', 'string', 'max:100'],
+            'branch_bank_account_id' => ['nullable', 'integer', 'exists:branch_bank_accounts,id'],
+            'first_due_date' => ['nullable', 'date', 'after_or_equal:disbursement_date'],
+            'pricing_method' => ['nullable', 'in:flat,declining'],
+            'installment_frequency' => ['nullable', 'in:weekly,monthly'],
+            'installment_count' => ['nullable', 'integer', 'min:1', 'max:360'],
+            'annual_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'form_fee_amount' => ['nullable', 'numeric', 'min:0'],
+            'passbook_fee_amount' => ['nullable', 'numeric', 'min:0'],
+            'risk_fund_amount' => ['nullable', 'numeric', 'min:0'],
+            'mandatory_savings_amount' => ['nullable', 'numeric', 'min:0'],
+            'disbursement_narration' => ['nullable', 'string', 'max:500'],
         ];
     }
 

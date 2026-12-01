@@ -29,6 +29,9 @@ class LoanLedgerService
         private readonly SavingsLedgerService $savings
     ) {}
 
+    /**
+     * @param  array{form_fee_paisa?: int, passbook_fee_paisa?: int, risk_fund_paisa?: int, mandatory_savings_paisa?: int, narration?: ?string}  $deductions
+     */
     public function createAndDisburse(
         int $branchId,
         int $memberAdmissionId,
@@ -44,7 +47,8 @@ class LoanLedgerService
         int $actorId,
         ?int $loanApplicationId = null,
         ?int $branchBankAccountId = null,
-        ?string $bankReference = null
+        ?string $bankReference = null,
+        array $deductions = []
     ): LoanAccount {
         return DB::transaction(function () use (
             $branchId,
@@ -61,12 +65,25 @@ class LoanLedgerService
             $actorId,
             $loanApplicationId,
             $branchBankAccountId,
-            $bankReference
+            $bankReference,
+            $deductions
         ) {
             $this->journals->assertOpenBusinessDay($branchId, $disbursedDate);
 
             $member = MemberAdmission::query()->findOrFail($memberAdmissionId);
             LoanProduct::query()->findOrFail($loanProductId);
+
+            $formFeePaisa = max(0, (int) ($deductions['form_fee_paisa'] ?? 0));
+            $passbookFeePaisa = max(0, (int) ($deductions['passbook_fee_paisa'] ?? 0));
+            $riskFundPaisa = max(0, (int) ($deductions['risk_fund_paisa'] ?? 0));
+            $mandatorySavingsPaisa = max(0, (int) ($deductions['mandatory_savings_paisa'] ?? 0));
+            $totalDeductionsPaisa = $formFeePaisa + $passbookFeePaisa + $riskFundPaisa + $mandatorySavingsPaisa;
+
+            if ($totalDeductionsPaisa >= $principalPaisa) {
+                $this->reject('মোট কর্তন আসল ঋণের সমান বা বেশি হতে পারবে না।');
+            }
+
+            $netDisbursedPaisa = $principalPaisa - $totalDeductionsPaisa;
 
             $plan = $this->schedules->generate(
                 $branchId,
@@ -105,24 +122,48 @@ class LoanLedgerService
                 ]);
             }
 
+            $isBankLike = in_array($paymentMode, ['bank', 'cheque'], true);
             $portfolioAccountId = $this->requireAccountId('loan_principal_portfolio', GlPostingDefault::SCOPE_LOAN_PRODUCT, $loanProductId, $branchId);
             [$cashOrBankId, $resolvedBankAccountId] = $this->resolvePaymentLedgerAccount(
                 $branchId,
-                $paymentMode,
+                $isBankLike ? 'bank' : 'cash',
                 $branchBankAccountId
             );
-            $resolvedBankRef = $paymentMode === 'bank' && filled($bankReference)
+            $resolvedBankRef = $isBankLike && filled($bankReference)
                 ? trim((string) $bankReference)
                 : null;
+
+            $journalLines = [
+                ['ledger_account_id' => $portfolioAccountId, 'debit_paisa' => $principalPaisa, 'credit_paisa' => 0],
+                ['ledger_account_id' => $cashOrBankId, 'debit_paisa' => 0, 'credit_paisa' => $netDisbursedPaisa],
+            ];
+
+            $totalFeePaisa = $formFeePaisa + $passbookFeePaisa;
+            if ($totalFeePaisa > 0) {
+                $feeAccountId = $this->requireAccountId('admission_fee_income', GlPostingDefault::SCOPE_LOAN_PRODUCT, $loanProductId, $branchId);
+                $journalLines[] = ['ledger_account_id' => $feeAccountId, 'debit_paisa' => 0, 'credit_paisa' => $totalFeePaisa];
+            }
+
+            if ($riskFundPaisa > 0) {
+                $riskAccountId = $this->defaults->resolveAccountId('risk_fund_liability', GlPostingDefault::SCOPE_LOAN_PRODUCT, $loanProductId, $branchId)
+                    ?? $this->requireAccountId('admission_fee_income', GlPostingDefault::SCOPE_LOAN_PRODUCT, $loanProductId, $branchId);
+                $journalLines[] = ['ledger_account_id' => $riskAccountId, 'debit_paisa' => 0, 'credit_paisa' => $riskFundPaisa];
+            }
+
+            if ($mandatorySavingsPaisa > 0) {
+                $savingsAccountId = $this->requireAccountId('savings_liability', null, null, $branchId);
+                $journalLines[] = ['ledger_account_id' => $savingsAccountId, 'debit_paisa' => 0, 'credit_paisa' => $mandatorySavingsPaisa];
+            }
+
+            $narration = filled($deductions['narration'] ?? null)
+                ? trim((string) $deductions['narration'])
+                : "Loan disbursement {$accountNo}";
 
             $journal = $this->journals->postEntry(
                 $branchId,
                 $disbursedDate,
-                "Loan disbursement {$accountNo}",
-                [
-                    ['ledger_account_id' => $portfolioAccountId, 'debit_paisa' => $principalPaisa, 'credit_paisa' => 0],
-                    ['ledger_account_id' => $cashOrBankId, 'debit_paisa' => 0, 'credit_paisa' => $principalPaisa],
-                ],
+                $narration,
+                $journalLines,
                 "loan-disb:{$account->id}",
                 $actorId
             );
@@ -141,6 +182,7 @@ class LoanLedgerService
                 'bank_reference' => $resolvedBankRef,
                 'idempotency_key' => "loan-disb:{$account->id}",
                 'journal_entry_id' => $journal->id,
+                'note' => $narration,
                 'created_by' => $actorId,
                 'created_at' => now(),
             ]);

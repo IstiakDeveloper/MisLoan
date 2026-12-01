@@ -352,10 +352,13 @@ class AccountingPeriodService
                     'closed_at' => null,
                 ]);
 
+                app(\App\Services\Members\MemberAdmissionFeeService::class)
+                    ->collectPendingForBranchOnDayOpen($branchId, $date, $actorId);
+
                 return $existingDay->fresh();
             }
 
-            return BranchAccountingPeriod::create([
+            $openedDay = BranchAccountingPeriod::create([
                 'branch_financial_year_id' => $enrollment->id,
                 'branch_id' => $branchId,
                 'kind' => BranchAccountingPeriod::KIND_DAY,
@@ -364,6 +367,11 @@ class AccountingPeriodService
                 'opened_by' => $actorId,
                 'opened_at' => now(),
             ]);
+
+            app(\App\Services\Members\MemberAdmissionFeeService::class)
+                ->collectPendingForBranchOnDayOpen($branchId, $date, $actorId);
+
+            return $openedDay;
         });
     }
 

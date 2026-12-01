@@ -131,6 +131,10 @@ class MemberAdmission extends Model
 
         // Status & Workflow
         'status',
+        'admission_fee_amount',
+        'admission_fee_status',
+        'admission_fee_collected_at',
+        'admission_fee_journal_id',
         'submitted_by',
         'submitted_at',
         'submitted_by_signature_path',
@@ -337,6 +341,30 @@ class MemberAdmission extends Model
     public function loanApplications(): HasMany
     {
         return $this->hasMany(LoanApplication::class);
+    }
+
+    public function passbooks(): HasMany
+    {
+        return $this->hasMany(MemberPassbook::class);
+    }
+
+    public function activePassbook(): HasOne
+    {
+        return $this->hasOne(MemberPassbook::class)
+            ->where('status', MemberPassbook::STATUS_ISSUED)
+            ->latest('issued_at');
+    }
+
+    protected static function booted(): void
+    {
+        static::updated(function (MemberAdmission $admission): void {
+            if ($admission->wasChanged('status') && $admission->status === 'approved') {
+                app(\App\Services\Members\MemberAdmissionFeeService::class)->handleApproved(
+                    $admission,
+                    auth()->id() ? (int) auth()->id() : null
+                );
+            }
+        });
     }
 
     public function previousAdmission(): BelongsTo

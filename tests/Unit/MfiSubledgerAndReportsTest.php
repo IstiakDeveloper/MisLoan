@@ -1,11 +1,11 @@
 <?php
 
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Area;
 use App\Models\Branch;
 use App\Models\BranchBankAccount;
 use App\Models\GlPostingDefault;
 use App\Models\LedgerAccount;
-use App\Models\LoanAccount;
 use App\Models\LoanProduct;
 use App\Models\MemberAdmission;
 use App\Models\Role;
@@ -17,11 +17,14 @@ use App\Services\Accounting\PostingDefaults;
 use App\Services\AccountingPeriodService;
 use App\Services\Cash\CashDesk;
 use App\Services\Loans\LoanLedgerService;
+use App\Services\Reports\OperationalReports;
+use App\Services\Reports\ReportExport;
 use App\Services\Savings\SavingsLedgerService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 beforeEach(function () {
     Schema::create('zones', function (Blueprint $table) {
@@ -81,6 +84,7 @@ beforeEach(function () {
     });
     Schema::create('samities', function (Blueprint $table) {
         $table->id();
+        $table->string('samity_code')->nullable();
         $table->unsignedBigInteger('branch_id');
         $table->string('samity_name');
         $table->timestamps();
@@ -162,6 +166,91 @@ function setupFullMfiContext(): array
 
     return compact('ho', 'maker', 'checker', 'branch', 'member', 'loanProduct', 'savingsProduct');
 }
+
+it('reconciles the operational reports across business dates and exports the preview figures', function () {
+    ['branch' => $branch, 'member' => $member, 'loanProduct' => $loanProduct, 'savingsProduct' => $product, 'maker' => $maker] = setupFullMfiContext();
+    $date = '2026-11-25';
+    $loans = app(LoanLedgerService::class);
+    $savings = app(SavingsLedgerService::class);
+    $account = $loans->createAndDisburse($branch->id, $member->id, $loanProduct->id, 100000, 0, 2, 'flat', 'weekly', $date, $date, 'cash', $maker->id);
+    $loans->collect($account->id, $date, 30000, 'cash', 'report-loan', $maker->id);
+    $sv = $savings->openAccount($branch->id, $member->id, $product->id, 0, $date, $maker->id);
+    $sv->update(['balance_paisa' => 5000]); // Imported opening balance.
+    $savings->deposit($sv->id, $date, 12345, 'cash', 'report-saving', $maker->id);
+    $svc = app(OperationalReports::class);
+    $data = [];
+    foreach (array_keys(OperationalReports::CATALOG) as $type) {
+        $filters = ['date' => $date];
+        if (in_array($type, ['savings-ledger', 'loan-ledger', 'schedule'], true)) {
+            $filters += ['account' => $type === 'savings-ledger' ? $sv->id : $account->id, 'from' => $date];
+        }
+        $r = $svc->generate($type, $branch->id, $filters);
+        $data[$type] = collect($r['rows'])->where('kind', 'data')->pluck('values')->values();
+        expect($data[$type])->not->toBeEmpty();
+    }
+    expect($data['recovery'][0])->toMatchArray(['due' => 50000, 'collected' => 30000, 'left' => 20000])
+        ->and($data['overdue'][0]['overdue'])->toBe(20000)
+        ->and($data['schedule'][0]['unpaidAmount'])->toBe(20000)
+        ->and($data['cashbook']->last()['balance'])->toBe(-57655)
+        ->and($data['savings-ledger']->first()['balance'])->toBe(5000)
+        ->and($data['balances'][0])->toMatchArray(['loan' => 70000, 'savings' => 17345]);
+    $report = $svc->generate('daily-savings', $branch->id, ['date' => $date]) + [
+        'title' => 'Daily Savings Collection', 'office' => 'B001', 'organization' => 'MOUSUMI', 'period' => $date, 'printed' => $date,
+        'metadata' => ['Samity' => 'পরীক্ষা'], 'filename' => 'daily-savings',
+    ];
+    $export = app(ReportExport::class);
+    expect($export->response($report, 'preview')->getContent())->toContain('123.45', '173.45', 'Product-wise Sub Total');
+    expect($export->response($report, 'pdf')->getContent())->toStartWith('%PDF-');
+    ob_start();
+    try {
+        $export->response($report, 'excel')->sendContent();
+        $bytes = ob_get_contents();
+    } finally {
+        ob_end_clean();
+    }
+    $file = tempnam(sys_get_temp_dir(), 'report');
+    try {
+        file_put_contents($file, $bytes);
+        $sheet = IOFactory::load($file)->getActiveSheet();
+        $entries = collect($sheet->toArray(null, false, false))->first(fn ($row) => ($row[2] ?? null) === $sv->account_no);
+        expect($entries[3])->toBe(123.45)->and($entries[7])->toBe(173.45)->and($entries[9])->toBeNumeric();
+    } finally {
+        unlink($file);
+    }
+    // A later posting must not change a reprint of the previous day.
+    $periods = app(AccountingPeriodService::class);
+    $periods->completeWorkProcess($branch->id, $date, null, $maker->id);
+    $periods->startWorkProcess($branch->id, '2026-11-26', $maker->id);
+    $savings->withdraw($sv->id, '2026-11-26', 10000, 'cash', 'report-later', $maker->id);
+    $loans->collect($account->id, '2026-11-26', 10000, 'cash', 'report-later-loan', $maker->id);
+    $historical = $svc->generate('balances', $branch->id, ['date' => $date]);
+    expect(collect($historical['rows'])->firstWhere('kind', 'data')['values'])->toMatchArray(['loan' => 70000, 'savings' => 17345]);
+});
+
+it('serves one private report snapshot for preview print and downloads', function () {
+    ['branch' => $branch,'maker' => $maker,'checker' => $checker,'member' => $member,'savingsProduct' => $product] = setupFullMfiContext();
+    Schema::create('settings', function (Blueprint $table) {
+        $table->id();
+        $table->string('key');
+        $table->string('value')->nullable();
+    });
+    $savings = app(SavingsLedgerService::class);
+    $account = $savings->openAccount($branch->id, $member->id, $product->id, 0, '2026-11-25', $maker->id);
+    $savings->deposit($account->id, '2026-11-25', 12345, 'cash', 'snapshot-original', $maker->id);
+    // Shared navigation queries unrelated workflow tables outside this accounting fixture.
+    $this->withoutMiddleware(HandleInertiaRequests::class);
+    $this->actingAs($maker);
+    $page = $this->get('/report-center?report=daily-savings&run=1', ['X-Inertia' => 'true'])
+        ->assertOk()->assertJsonPath('component', 'Reports/Center')->assertJsonPath('props.filters.date', '2026-11-25');
+    $url = '/report-center/'.$page->json('props.token').'/';
+    $savings->deposit($account->id, '2026-11-25', 10000, 'cash', 'snapshot-subsequent', $maker->id);
+    $this->get($url.'preview')->assertOk()->assertSee('123.45')->assertDontSee('223.45');
+    $this->get($url.'pdf')->assertDownload('daily-savings-B001-2026-11-25.pdf');
+    $this->get($url.'excel')->assertDownload('daily-savings-B001-2026-11-25.xlsx');
+    $this->getJson('/report-center/accounts?family=savings&q='.$account->account_no)->assertOk()->assertJsonPath('0.id', $account->id);
+    $this->getJson('/report-center/accounts?family=savings&branch_id=9999')->assertForbidden();
+    $this->actingAs($checker)->get($url.'pdf')->assertGone();
+});
 
 it('enforces cash desk session reconciliation before day close', function () {
     ['maker' => $maker, 'checker' => $checker, 'branch' => $branch] = setupFullMfiContext();
