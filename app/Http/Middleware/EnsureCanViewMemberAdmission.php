@@ -25,8 +25,8 @@ class EnsureCanViewMemberAdmission
             return $next($request);
         }
 
-        // Head office / super admin can view & edit any
-        if ($user->has_all_access || $user->isSuperAdmin() || $user->isHeadOffice()) {
+        // Head office / super admin / visitor can view any
+        if ($user->has_all_access || $user->isSuperAdmin() || $user->isHeadOffice() || $user->isVisitor()) {
             return $next($request);
         }
 

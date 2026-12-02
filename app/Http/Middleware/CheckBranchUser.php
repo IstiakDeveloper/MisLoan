@@ -18,8 +18,8 @@ class CheckBranchUser
     {
         $user = $request->user();
 
-        // Allow SuperAdmin / Head Office
-        if ($user->has_all_access) {
+        // Allow SuperAdmin / Head Office / Visitor
+        if ($user->has_all_access || $user->isVisitor()) {
             return $next($request);
         }
 

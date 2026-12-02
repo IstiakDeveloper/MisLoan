@@ -47,6 +47,8 @@ class Role extends Model
 
     const CSO = 'cso';
 
+    const VISITOR = 'visitor';
+
     /** Team Vittik Onumodon (Financial Approval) - branch can select these for approval */
     const ADMF = 'admf';  // Assistant Director Microfinance
 

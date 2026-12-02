@@ -177,7 +177,7 @@ class User extends Authenticatable
      */
     public function getAccessibleBranches()
     {
-        if ($this->has_all_access || $this->isSuperAdmin() || $this->isHeadOffice()) {
+        if ($this->has_all_access || $this->isSuperAdmin() || $this->isHeadOffice() || $this->isVisitor()) {
             return Branch::all();
         }
 
@@ -233,7 +233,7 @@ class User extends Authenticatable
      */
     public function canAccessBranch(int $branchId): bool
     {
-        if ($this->has_all_access || $this->isSuperAdmin() || $this->isHeadOffice()) {
+        if ($this->has_all_access || $this->isSuperAdmin() || $this->isHeadOffice() || $this->isVisitor()) {
             return true;
         }
 
@@ -358,13 +358,18 @@ class User extends Authenticatable
         ], true);
     }
 
+    public function isVisitor(): bool
+    {
+        return $this->role?->name === Role::VISITOR;
+    }
+
     /**
      * These roles can view Head Office modules but cannot mutate them.
      * Approver writes (team-based) use separate routes.
      */
     public function isReadOnlyAdmin(): bool
     {
-        return $this->isOrganizationalViewer();
+        return $this->isVisitor() || $this->isOrganizationalViewer();
     }
 
     /**

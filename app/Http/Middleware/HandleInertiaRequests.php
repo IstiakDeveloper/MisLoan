@@ -86,6 +86,7 @@ class HandleInertiaRequests extends Middleware
                 'signature' => $user->signature,
                 'has_all_access' => (bool) $user->has_all_access,
                 'is_read_only' => $user->isReadOnlyAdmin(),
+                'is_visitor' => $user->isVisitor(),
                 'is_active' => (bool) $user->is_active,
                 'is_blocked' => (bool) $user->is_blocked,
                 'account_type' => $user->account_type ?? 'staff',
@@ -236,7 +237,7 @@ class HandleInertiaRequests extends Middleware
 
         if ($user) {
             $roleName = $userData['role']['name'] ?? null;
-            $canSwitchOffice = (bool) ($user->has_all_access || in_array($roleName, [Role::SUPER_ADMIN, Role::HEAD_OFFICE, Role::ED], true));
+            $canSwitchOffice = (bool) ($user->has_all_access || in_array($roleName, [Role::SUPER_ADMIN, Role::HEAD_OFFICE, Role::ED, Role::VISITOR], true));
 
             if ($canSwitchOffice) {
                 $sessionBranchId = (int) $request->session()->get('active_branch_id', 0);

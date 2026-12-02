@@ -6,12 +6,12 @@ import { usePage } from '@inertiajs/react';
  */
 export function useCanMutate(): boolean {
     const { auth } = usePage<{
-        auth: { user?: { is_read_only?: boolean; role?: { name?: string } } };
+        auth: { user?: { is_read_only?: boolean; is_visitor?: boolean; role?: { name?: string } } };
     }>().props;
 
-    if (auth.user?.is_read_only) {
+    if (auth.user?.is_read_only || auth.user?.is_visitor) {
         return false;
     }
 
-    return auth.user?.role?.name !== 'ed';
+    return auth.user?.role?.name !== 'ed' && auth.user?.role?.name !== 'visitor';
 }

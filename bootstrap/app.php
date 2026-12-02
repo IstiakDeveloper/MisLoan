@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\BlockVisitorMutations;
 use App\Http\Middleware\CheckBranchUser;
 use App\Http\Middleware\CheckHeadOffice;
 use App\Http\Middleware\CheckMaintenanceMode;
@@ -43,6 +44,7 @@ return Application::configure(basePath: dirname(__DIR__))
             CheckMaintenanceMode::class,
             EnsurePortfolioHandoverComplete::class,
             EnsureUserNotBlocked::class,
+            BlockVisitorMutations::class,
         ]);
 
         $middleware->alias([

@@ -18,7 +18,7 @@ class CheckTeamBasedApprovalReportAccess
         $roleName = $user->role?->name;
 
         $allowed = $user->has_all_access
-            || in_array($roleName, [Role::SUPER_ADMIN, Role::HEAD_OFFICE, Role::ED], true);
+            || in_array($roleName, [Role::SUPER_ADMIN, Role::HEAD_OFFICE, Role::ED, Role::VISITOR], true);
 
         if (! $allowed) {
             abort(403, 'This report is only accessible to Head Office, SuperAdmin, or ED.');

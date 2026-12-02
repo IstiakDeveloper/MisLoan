@@ -155,6 +155,18 @@ class RoleCatalog
                     'generate_reports',
                 ],
             ],
+            [
+                'name' => 'visitor',
+                'display_name' => 'Visitor (Read-Only)',
+                'description' => 'Read-only visitor access across all modules and branches (view only, no create/edit/delete/approve)',
+                'permissions' => [
+                    'view_all_applications',
+                    'view_all_reports',
+                    'generate_reports',
+                    'view_vittik_requests',
+                    'receive_notifications',
+                ],
+            ],
         ];
     }
 

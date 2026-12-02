@@ -27,6 +27,7 @@ class CheckHeadOffice
             Role::DMF,
             Role::AREA_MANAGER,
             Role::ZONE_MANAGER,
+            Role::VISITOR,
         ];
 
         $allowedRoles = array_merge(
