@@ -3456,6 +3456,7 @@ class LoanApplicationController extends Controller
             'loan_category_id' => 'required|exists:loan_categories,id',
             'requested_amount' => 'required|numeric|min:0',
             'form_data' => 'required|array',
+            'resume_team_based_comments' => 'nullable|string|max:1000',
         ];
         if (! $isLegacy) {
             $rules['member_id'] = 'required|exists:member_admissions,id';
@@ -3510,7 +3511,8 @@ class LoanApplicationController extends Controller
                 app(ApprovalService::class)->approveLoan(
                     $loanApproval,
                     $request->input('resume_comments'),
-                    (float) $request->input('resume_approved_amount', 0)
+                    (float) $request->input('resume_approved_amount', 0),
+                    $validated['resume_team_based_comments'] ?? null,
                 );
             } catch (\Exception $e) {
                 return redirect()->route('approvals.index')

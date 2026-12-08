@@ -89,7 +89,7 @@ class ApprovalController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'code']);
 
-        $loanApprovalsData = $pendingLoanApprovals->map(function ($approval) {
+        $loanApprovalsData = $pendingLoanApprovals->map(function ($approval) use ($user) {
             $loan = $approval->loanApplication;
             $member = $loan->memberAdmission;
             $branch = $loan->branch;
@@ -107,6 +107,7 @@ class ApprovalController extends Controller
                 'requested_amount' => $loan->requested_amount,
                 'approved_amount' => $loan->approved_amount,
                 'pending_approved_amount' => $loan->pending_approved_amount,
+                'has_team_based_review' => $this->approvalService->hasTeamBasedDecisionReview($approval, $user),
                 'is_amount_change_approval' => $loan->hasPendingAmountChange(),
                 'is_cancellation_approval' => $loan->hasPendingCancellation(),
                 'cancellation_from_head_office' => $loan->isHoPendingCancellation(),
@@ -274,6 +275,7 @@ class ApprovalController extends Controller
     public function approveLoan(Request $request, LoanApplicationApproval $loanApproval)
     {
         abort_unless((int) $loanApproval->user_id === (int) $request->user()->id, 403);
+        $data = $request->validate(['team_based_comments' => 'nullable|string|max:1000']);
         $isCancellation = (bool) $loanApproval->loanApplication?->hasPendingCancellation();
         $loan = $loanApproval->loanApplication;
         $loan?->loadMissing(['loanProduct', 'memberAdmission']);
@@ -306,7 +308,8 @@ class ApprovalController extends Controller
             $success = $this->approvalService->approveLoan(
                 $loanApproval,
                 $request->comments,
-                $isCancellation ? null : (float) $request->approved_amount
+                $isCancellation ? null : (float) $request->approved_amount,
+                $data['team_based_comments'] ?? null,
             );
         } catch (\Exception $e) {
             if (LoanFormVisibility::isBmFormIncompleteMessage($e->getMessage())) {
@@ -338,6 +341,7 @@ class ApprovalController extends Controller
 
         $rules = [
             'comments' => 'required|string|max:1000',
+            'team_based_comments' => 'nullable|string|max:1000',
             'push_to_block_list' => ['sometimes', 'boolean'],
         ];
 
@@ -355,6 +359,7 @@ class ApprovalController extends Controller
                 $data['comments'],
                 $pushToBlockList,
                 $pushToBlockList ? ($data['block_list'] ?? null) : null,
+                $data['team_based_comments'] ?? null,
             );
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
@@ -472,6 +477,7 @@ class ApprovalController extends Controller
                 ? (string) round((float) $request->approved_amount)
                 : '',
             'resume_comments' => $request->input('comments'),
+            'resume_team_based_comments' => $request->input('team_based_comments'),
             'resume_forward_to_user_id' => $request->input('forward_to_user_id'),
         ], fn ($value) => $value !== null && $value !== '');
 

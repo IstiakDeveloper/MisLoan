@@ -497,7 +497,7 @@ it('moves the linked team based review when a higher approver forwards', functio
         ->and($nextReview)->not->toBeNull();
 });
 
-it('approves the linked team based sheet when a higher approver approves the loan', function () {
+it('approves the linked team based sheet with its own comment', function (?string $teamBasedComments) {
     createLoanHigherApproverForwardTables();
 
     $amRole = Role::create(['name' => Role::AREA_MANAGER, 'display_name' => 'Area Manager']);
@@ -552,7 +552,8 @@ it('approves the linked team based sheet when a higher approver approves the loa
 
     mockLoanForwardNotifications();
 
-    $result = $service->approveLoan($amApproval, 'ঋণ অনুমোদন করুন', 150000);
+    expect($service->hasTeamBasedDecisionReview($amApproval, $am))->toBeTrue();
+    $result = $service->approveLoan($amApproval, 'ঋণ অনুমোদন করুন', 150000, $teamBasedComments);
 
     expect($result)->toBeTrue();
 
@@ -564,14 +565,16 @@ it('approves the linked team based sheet when a higher approver approves the loa
     expect($loan->status)->toBe(LoanApplication::STATUS_READY_FOR_HEAD_OFFICE)
         ->and((int) $loan->approved_amount)->toBe(150000)
         ->and($amApproval->fresh()->status)->toBe('approved')
+        ->and($amApproval->fresh()->comments)->toBe('ঋণ অনুমোদন করুন')
+        ->and($review->comments)->toBe($teamBasedComments)
         ->and($review->status)->toBe('approved')
         ->and((int) $review->approved_amount)->toBe(150000)
         ->and($tba->status)->toBe('approved')
         ->and((int) $tba->approved_total_amount)->toBe(150000)
         ->and((int) $item->approved_amount)->toBe(150000);
-});
+})->with(['টিমের সুপারিশ গ্রহণ করা হলো', null]);
 
-it('rejects the linked team based sheet when a higher approver rejects the loan', function () {
+it('rejects the linked team based sheet with its own comment', function (?string $teamBasedComments) {
     createLoanHigherApproverForwardTables();
 
     $amRole = Role::create(['name' => Role::AREA_MANAGER, 'display_name' => 'Area Manager']);
@@ -624,7 +627,7 @@ it('rejects the linked team based sheet when a higher approver rejects the loan'
 
     mockLoanForwardNotifications();
 
-    $result = app(ApprovalService::class)->rejectLoan($amApproval, 'প্রয়োজন নেই');
+    $result = app(ApprovalService::class)->rejectLoan($amApproval, 'প্রয়োজন নেই', teamBasedComments: $teamBasedComments);
 
     expect($result)->toBeTrue();
 
@@ -633,6 +636,8 @@ it('rejects the linked team based sheet when a higher approver rejects the loan'
     $tba->refresh();
 
     expect($loan->status)->toBe(LoanApplication::STATUS_REJECTED)
+        ->and($amApproval->fresh()->comments)->toBe('প্রয়োজন নেই')
+        ->and($review->comments)->toBe($teamBasedComments)
         ->and($review->status)->toBe('rejected')
         ->and($tba->status)->toBe('rejected');
-});
+})->with(['টিমের সুপারিশ গ্রহণ করা হয়নি', null]);

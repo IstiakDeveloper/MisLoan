@@ -666,8 +666,12 @@ class ApprovalService
     /**
      * Approve a loan application approval step
      */
-    public function approveLoan(LoanApplicationApproval $approval, ?string $comments = null, ?float $approvedAmount = null): bool
-    {
+    public function approveLoan(
+        LoanApplicationApproval $approval,
+        ?string $comments = null,
+        ?float $approvedAmount = null,
+        ?string $teamBasedComments = null,
+    ): bool {
         if ($approval->status !== 'pending' || ! $approval->isCurrentPending()) {
             return false;
         }
@@ -709,7 +713,7 @@ class ApprovalService
 
         $approvedAmount = (int) round($approvedAmount);
 
-        DB::transaction(function () use ($approval, $comments, $approvedAmount) {
+        DB::transaction(function () use ($approval, $comments, $approvedAmount, $teamBasedComments) {
             $approval->update([
                 'status' => 'approved',
                 'comments' => $comments,
@@ -730,7 +734,7 @@ class ApprovalService
                         'approved_at' => now(),
                     ]);
             } elseif (in_array($approval->level, ['area', 'zone', 'escalation'], true)) {
-                $this->syncTeamBasedApprovalOnLoanApprove($loan, $approval->user, $approvedAmount, $comments);
+                $this->syncTeamBasedApprovalOnLoanApprove($loan, $approval->user, $approvedAmount, $teamBasedComments);
             }
 
             $pendingCount = $loan->approvals()->where('status', 'pending')->count();
@@ -822,6 +826,7 @@ class ApprovalService
         string $comments,
         bool $pushToBlockList = false,
         ?array $blockListData = null,
+        ?string $teamBasedComments = null,
     ): bool {
         if ($approval->status !== 'pending' || ! $approval->isCurrentPending()) {
             return false;
@@ -835,7 +840,7 @@ class ApprovalService
             return $this->rejectLoanAmountChange($approval, $comments);
         }
 
-        DB::transaction(function () use ($approval, $comments, $pushToBlockList, $blockListData) {
+        DB::transaction(function () use ($approval, $comments, $pushToBlockList, $blockListData, $teamBasedComments) {
             $approval->update([
                 'status' => 'rejected',
                 'comments' => $comments,
@@ -850,7 +855,7 @@ class ApprovalService
                 $this->syncTeamBasedApprovalOnLoanReject(
                     $loan,
                     $approval->user,
-                    $comments,
+                    $teamBasedComments,
                 );
             }
 
@@ -1243,11 +1248,7 @@ class ApprovalService
             return;
         }
 
-        $review = $teamBased->reviews()
-            ->where('user_id', $approver->id)
-            ->whereIn('status', ['pending', 'waiting'])
-            ->whereNotNull('team_based_approval_item_id')
-            ->first();
+        $review = $teamBased->pendingItemReviewsFor($approver)->first();
 
         if (! $review) {
             return;
@@ -1311,18 +1312,14 @@ class ApprovalService
     private function syncTeamBasedApprovalOnLoanReject(
         LoanApplication $loan,
         User $approver,
-        string $comments,
+        ?string $comments,
     ): void {
         $teamBased = $this->findTeamBasedApprovalForLoan($loan, $approver);
         if (! $teamBased) {
             return;
         }
 
-        $review = $teamBased->reviews()
-            ->where('user_id', $approver->id)
-            ->whereIn('status', ['pending', 'waiting'])
-            ->whereNotNull('team_based_approval_item_id')
-            ->first();
+        $review = $teamBased->pendingItemReviewsFor($approver)->first();
 
         if (! $review) {
             return;
@@ -1357,11 +1354,7 @@ class ApprovalService
             return;
         }
 
-        $review = $teamBased->reviews()
-            ->where('user_id', $fromUser->id)
-            ->whereIn('status', ['pending', 'waiting'])
-            ->whereNotNull('team_based_approval_item_id')
-            ->first();
+        $review = $teamBased->pendingItemReviewsFor($fromUser)->first();
 
         if (! $review) {
             return;
@@ -1409,7 +1402,7 @@ class ApprovalService
     /**
      * Find Team Based sheet auto-created from a loan forward (by FK or legacy match).
      */
-    private function findTeamBasedApprovalForLoan(LoanApplication $loan, User $approver): ?TeamBasedApproval
+    private function findTeamBasedApprovalForLoan(LoanApplication $loan, User $approver, bool $linkLegacy = true): ?TeamBasedApproval
     {
         // 1. Prefer a sheet linked to this loan that actually has a review for this approver
         $matching = TeamBasedApproval::where('loan_application_id', $loan->id)
@@ -1454,7 +1447,9 @@ class ApprovalService
             ->first();
 
         if ($legacyMatching) {
-            $legacyMatching->update(['loan_application_id' => $loan->id]);
+            if ($linkLegacy) {
+                $legacyMatching->update(['loan_application_id' => $loan->id]);
+            }
 
             return $legacyMatching;
         }
@@ -1473,11 +1468,24 @@ class ApprovalService
             ->latest('id')
             ->first();
 
-        if ($legacy) {
+        if ($legacy && $linkLegacy) {
             $legacy->update(['loan_application_id' => $loan->id]);
         }
 
         return $legacy;
+    }
+
+    public function hasTeamBasedDecisionReview(LoanApplicationApproval $approval, User $approver): bool
+    {
+        $loan = $approval->loanApplication;
+        if (! in_array($approval->level, ['area', 'zone', 'escalation'], true)
+            || $loan->hasPendingAmountChange() || $loan->hasPendingCancellation()) {
+            return false;
+        }
+
+        $sheet = $this->findTeamBasedApprovalForLoan($loan, $approver, linkLegacy: false);
+
+        return $sheet && $sheet->pendingItemReviewsFor($approver)->exists();
     }
 
     /**

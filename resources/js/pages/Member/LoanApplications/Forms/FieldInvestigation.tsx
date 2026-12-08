@@ -763,6 +763,7 @@ export default function FieldInvestigation({
             payload.resume_approval_id = resumeApprovalId;
             payload.resume_approved_amount = resumeParams?.get('resume_approved_amount') || '';
             payload.resume_comments = resumeParams?.get('resume_comments') || '';
+            payload.resume_team_based_comments = resumeParams?.get('resume_team_based_comments') || '';
         }
         router.post(
             '/member/loan-applications/forms/field-investigation/save-draft',

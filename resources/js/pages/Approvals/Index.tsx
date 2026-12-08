@@ -74,6 +74,7 @@ interface LoanApproval {
     requested_amount: number;
     approved_amount?: number | null;
     pending_approved_amount?: number | null;
+    has_team_based_review: boolean;
     is_amount_change_approval?: boolean;
     is_cancellation_approval?: boolean;
     cancellation_from_head_office?: boolean;
@@ -751,6 +752,8 @@ export default function Index({
     const [selectedLoanApproval, setSelectedLoanApproval] = useState<LoanApproval | null>(null);
     const [loanAction, setLoanAction] = useState<'approve' | 'reject' | 'forward' | null>(null);
     const [loanComments, setLoanComments] = useState('');
+    const [teamBasedComments, setTeamBasedComments] = useState('');
+    const showTeamBasedComments = selectedLoanApproval?.has_team_based_review && (loanAction === 'approve' || loanAction === 'reject');
     const [loanApprovedAmount, setLoanApprovedAmount] = useState('');
     const [loanForwardToUserId, setLoanForwardToUserId] = useState<string>('');
     const [showLoanModal, setShowLoanModal] = useState(false);
@@ -979,6 +982,7 @@ export default function Index({
     };
 
     const handleLoanAction = (loanApproval: LoanApproval, actionType: 'approve' | 'reject' | 'forward') => {
+        setTeamBasedComments('');
         const isBranch = loanApproval.level === 'branch';
         const amount = Number(loanApproval.requested_amount || 0);
         const ceiling = loanApproval.bm_ceiling ?? 70000;
@@ -1349,6 +1353,9 @@ export default function Index({
             guarantor_data: { ...loanGuarantorForm },
             mark_guarantor_verified: loanGuarantorVerifiedMark,
         };
+        if (showTeamBasedComments) {
+            payload.team_based_comments = teamBasedComments;
+        }
         if (loanAction === 'approve' && !selectedLoanApproval.is_cancellation_approval) {
             payload.approved_amount = Math.round(Number(loanApprovedAmount));
         } else if (loanAction === 'reject' && !selectedLoanApproval.is_cancellation_approval) {
@@ -2505,7 +2512,7 @@ export default function Index({
                         {/* Comments Area */}
                         <div className="space-y-1">
                             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                                মন্তব্য {loanAction === 'reject' && <span className="text-rose-500">*</span>}
+                                {showTeamBasedComments ? 'ঋণ আবেদনের মন্তব্য' : 'মন্তব্য'} {loanAction === 'reject' && <span className="text-rose-500">*</span>}
                             </label>
                             <textarea
                                 value={loanComments}
@@ -2530,6 +2537,22 @@ export default function Index({
                             />
                             <FieldError message={loanCommentsError} />
                         </div>
+
+                        {showTeamBasedComments && (
+                            <div className="space-y-1">
+                                <label htmlFor="team-based-comments" className="block text-xs font-bold text-slate-700">
+                                    টিম ভিত্তিক অনুমোদনের মন্তব্য (ঐচ্ছিক)
+                                </label>
+                                <textarea
+                                    id="team-based-comments"
+                                    value={teamBasedComments}
+                                    onChange={(e) => setTeamBasedComments(e.target.value)}
+                                    rows={2}
+                                    maxLength={1000}
+                                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                                />
+                            </div>
+                        )}
 
                         {/* Block List Section for Loan Rejection */}
                         {loanAction === 'reject' && !selectedLoanApproval.is_cancellation_approval && (

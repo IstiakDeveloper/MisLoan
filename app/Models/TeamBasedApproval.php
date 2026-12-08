@@ -78,6 +78,14 @@ class TeamBasedApproval extends Model
         return $this->hasMany(TeamBasedApprovalItem::class);
     }
 
+    public function pendingItemReviewsFor(User $approver): HasMany
+    {
+        return $this->reviews()
+            ->where('user_id', $approver->id)
+            ->whereIn('status', ['pending', 'waiting'])
+            ->whereNotNull('team_based_approval_item_id');
+    }
+
     public function reviews(): HasMany
     {
         return $this->hasMany(TeamBasedApprovalReview::class);
