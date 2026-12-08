@@ -1,0 +1,42 @@
+.mis-error {
+    --surface: #fff;
+    --ink: #182c21;
+    --muted: #485e50;
+    --accent: #00672f;
+    --border: #d5e2d9;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    min-height: 100svh;
+    padding: 1.25rem;
+    background: #eff5f0;
+    color: var(--ink);
+    font-family: 'Noto Sans Bengali', 'Nirmala UI', system-ui, sans-serif;
+    line-height: 1.65;
+}
+
+.mis-error-card {
+    box-sizing: border-box;
+    width: min(100%, 33rem);
+    padding: clamp(1.5rem, 6vw, 3.5rem);
+    border: 1px solid var(--border);
+    border-top: 0.3rem solid var(--accent);
+    border-radius: 1.25rem;
+    background: var(--surface);
+    box-shadow: 0 1rem 3rem #1438230d;
+}
+
+.mis-error-card img { display: block; object-fit: contain; }
+.mis-error-code { margin: 2rem 0 0.5rem; font: 700 1rem/1.4 system-ui, sans-serif; letter-spacing: 0.07em; color: var(--accent); }
+.mis-error-card h1 { margin: 0; font-size: clamp(1.65rem, 5vw, 2.25rem); font-weight: 700; line-height: 1.35; }
+.mis-error-message { margin: 0.85rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.mis-error-card nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 2rem; }
+.mis-error-card a { padding: 0.65rem 1rem; border-radius: 0.5rem; color: var(--accent); font-weight: 600; text-decoration: underline; }
+.mis-error-card a:first-child { background: #00672f; color: white; text-decoration: none; }
+.mis-error-card a:hover { text-decoration: underline; }
+.mis-error-card a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+@media (prefers-color-scheme: dark) {
+    .mis-error { --surface: #17281f; --ink: #f0f6f1; --muted: #c3d4c7; --accent: #87dda6; --border: #324a3b; background: #0e1a13; }
+}

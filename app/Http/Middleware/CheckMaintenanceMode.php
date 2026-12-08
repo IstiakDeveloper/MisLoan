@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Responses\HttpErrorPage;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -41,6 +42,14 @@ class CheckMaintenanceMode
 
         if ($allow) {
             return $next($request);
+        }
+
+        if (HttpErrorPage::wantsJson($request)) {
+            return response()->json(['message' => 'সাইট রক্ষণাবেক্ষণে রয়েছে'], 503);
+        }
+
+        if ($request->header('X-Inertia')) {
+            return HttpErrorPage::render($request, 503, maintenance: true);
         }
 
         return response()->view('maintenance', [], 503);

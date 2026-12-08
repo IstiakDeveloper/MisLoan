@@ -8,6 +8,7 @@ use App\Models\Area;
 use App\Models\Branch;
 use App\Models\LoanApplication;
 use App\Models\LoanApplicationApproval;
+use App\Models\LoanApplicationIssue;
 use App\Models\LoanCategory;
 use App\Models\LoanProduct;
 use App\Models\MemberAdmission;
@@ -372,6 +373,7 @@ it('uses existing save and submit validation and creates only a new approval wor
     $this->actingAs($user)->patch('/member/loan-applications/'.$cycle->loan_id.'/submit', ['cycle_revision' => $cycle->revision])->assertSessionHasErrors('error');
     $cycle->refresh();
     expect($cycle->loan->status)->toBe('draft')->and($cycle->submitted_snapshot)->toBeNull();
+    $revisionBeforeSave = $cycle->revision;
     $this->actingAs($user)->post('/member/loan-applications/forms/loan-agreement/save-draft', [
         'application_id' => $cycle->loan_id, 'member_id' => $cycle->admission_id,
         'loan_product_id' => $product->id, 'loan_category_id' => $category->id,
@@ -380,7 +382,14 @@ it('uses existing save and submit validation and creates only a new approval wor
     ])->assertSessionHasNoErrors()->assertRedirect();
     $cycle->refresh();
     expect(LoanFormVisibility::buildFormSavedMap($cycle->loan)[1])->toBeTrue();
-    $this->actingAs($user)->patch('/member/loan-applications/'.$cycle->loan_id.'/submit', ['cycle_revision' => $cycle->revision])->assertSessionHasNoErrors()->assertRedirect();
+    createRenewalModelTable(new LoanApplicationIssue);
+    $list = $this->get('/member/loan-applications?status=draft', ['X-Inertia' => 'true'])->assertOk();
+    $draft = collect($list->json('props.applications.data'))->firstWhere('id', $cycle->loan_id);
+    expect($draft['cycle_revision'])->toBe($cycle->revision);
+    $this->patch('/member/loan-applications/'.$cycle->loan_id.'/submit', ['cycle_revision' => $revisionBeforeSave], ['X-Inertia' => 'true'])
+        ->assertStatus(409)->assertJsonPath('component', 'errors/HttpError')
+        ->assertJsonPath('props.action.href', '/member/loan-applications');
+    $this->patch('/member/loan-applications/'.$cycle->loan_id.'/submit', ['cycle_revision' => $draft['cycle_revision']])->assertSessionHasNoErrors()->assertRedirect();
     $cycle->refresh();
     expect($cycle->loan->status)->toBe('submitted')->and($cycle->submitted_snapshot)->not->toBeNull()
         ->and($cycle->open_member_id)->toBeNull()->and($cycle->loan->approvals)->toHaveCount(1)

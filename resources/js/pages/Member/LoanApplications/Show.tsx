@@ -1610,7 +1610,8 @@ export default function Show({ application, routes, categories = [], can_update_
                                                 return;
                                             }
                                             if (confirm('ঋণ আবেদনটি শাখা ব্যবস্থাপকের কাছে জমা দিতে চান?')) {
-                                                router.patch(routes.submit, {}, {
+                                                const payload = application.cycle_revision == null ? {} : { cycle_revision: application.cycle_revision };
+                                                router.patch(routes.submit, payload, {
                                                     onError: (errs) => {
                                                         const msg = errs?.error || (typeof errs === 'string' ? errs : Object.values(errs || {})[0]);
                                                         if (msg) {

@@ -967,6 +967,9 @@ class LoanApplicationController extends Controller
                 'submitted_at', 'reviewed_at', 'disbursed_at', 'purpose_of_loan', 'legacy_member_snapshot',
             ])
             ->when($this->loanHeadOfficeSentColumnReady(), fn ($query) => $query->addSelect('head_office_sent_at'))
+            ->when(Schema::hasTable('member_loan_cycles'), fn ($query) => $query->addSelect([
+                'cycle_revision' => MemberLoanCycle::select('revision')->whereColumn('loan_id', 'loan_applications.id'),
+            ]))
             ->paginate($perPage)
             ->withQueryString();
 

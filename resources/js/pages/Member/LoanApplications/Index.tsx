@@ -88,6 +88,7 @@ interface LoanApplicationIssue {
 }
 
 interface LoanApplication {
+    cycle_revision?: number | null;
     proposed_amount?: number | string | null;
     id: number;
     application_no: string;
@@ -341,7 +342,8 @@ export default function Index({
         if (!confirm(`ঋণ আবেদন ${app.application_no} শাখা ব্যবস্থাপকের কাছে জমা দিতে চান?`)) {
             return;
         }
-        router.patch(`/member/loan-applications/${app.id}/submit`, {}, {
+        const payload = app.cycle_revision == null ? {} : { cycle_revision: app.cycle_revision };
+        router.patch(`/member/loan-applications/${app.id}/submit`, payload, {
             ...keepListFilters,
             onError: (errs) => {
                 const msg = errs?.error || (typeof errs === 'string' ? errs : Object.values(errs || {})[0]);
